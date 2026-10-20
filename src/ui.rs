@@ -11,6 +11,7 @@ use comfy_table::{Cell, CellAlignment, Color, ContentArrangement, Table};
 
 use crate::installer::InstalledPlugin;
 use crate::market::ExternalPluginMetadata;
+use crate::server::{Channel, ServerVersion};
 
 /// Prints the stylized Pumpkin Package Manager banner.
 pub fn print_logo() {
@@ -211,4 +212,57 @@ pub fn warn(msg: impl std::fmt::Display) {
 
 pub fn error(msg: impl std::fmt::Display) {
     eprintln!("{} {}", "✖".bright_red().bold(), msg);
+}
+
+/// Print a page of Pumpkin server versions. `offset` is the index of the first entry in the full list.
+pub fn print_server_versions_table(versions: &[ServerVersion], offset: usize, total: usize) {
+    if versions.is_empty() {
+        if total == 0 {
+            println!("{}", "No Pumpkin versions found.".yellow());
+        } else {
+            println!(
+                "{}",
+                format!("No versions on this page (only {total} available).").yellow()
+            );
+        }
+        return;
+    }
+
+    let mut table = Table::new();
+    table
+        .load_style(presets::UTF8_FULL.with_rounded_corners())
+        .set_content_arrangement(ContentArrangement::Dynamic)
+        .set_header(vec![
+            Cell::new("Version").fg(Color::Yellow),
+            Cell::new("Channel").fg(Color::Green),
+            Cell::new("Built (UTC)").fg(Color::Cyan),
+            Cell::new("Commit").fg(Color::DarkGrey),
+        ]);
+
+    for v in versions {
+        let channel = match v.channel {
+            Channel::Stable if v.latest => Cell::new(v.channel_label()).fg(Color::Green),
+            Channel::Stable => Cell::new(v.channel_label()).fg(Color::DarkGreen),
+            _ => Cell::new(v.channel_label()).fg(Color::Magenta),
+        };
+
+        table.add_row(vec![
+            Cell::new(&v.tag).fg(Color::White),
+            channel,
+            Cell::new(v.built_at_display()).fg(Color::Cyan),
+            Cell::new(v.commit.as_deref().unwrap_or("-")).fg(Color::DarkGrey),
+        ]);
+    }
+
+    println!("{table}");
+    let first = offset + 1;
+    let last = offset + versions.len();
+    let mut footer = format!("Showing {first}-{last} of {total}");
+    if last < total {
+        footer.push_str(&format!(" | Next page: '{}'", "--page <N>".cyan()));
+    }
+    println!(
+        "{footer} | Download with '{}'",
+        "ppm server download -v <VERSION>".cyan()
+    );
 }

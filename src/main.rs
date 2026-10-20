@@ -9,6 +9,7 @@ mod cli;
 mod installer;
 mod market;
 mod self_install;
+mod server;
 mod template;
 mod ui;
 
@@ -19,7 +20,7 @@ use clap::Parser;
 use colored::Colorize;
 use inquire::Confirm;
 
-use cli::{Cli, Commands};
+use cli::{Cli, Commands, ServerCommand};
 use market::{ListPluginsParams, MarketClient};
 use template::{PluginLanguage, WizardConfig};
 
@@ -624,6 +625,58 @@ async fn run(cli: Cli) -> Result<()> {
             );
             println!();
         }
+
+        Commands::Server(args) => match args.command {
+            ServerCommand::Download(args) => {
+                let dest = server::download(server::DownloadOptions {
+                    version: args.version,
+                    os: args.os,
+                    arch: args.arch,
+                    musl: args.musl,
+                    output: args.output,
+                    force: args.force,
+                })
+                .await?;
+
+                let run = if dest.is_relative() && !dest.starts_with(".") && !dest.starts_with("..")
+                {
+                    std::path::Path::new(".").join(&dest)
+                } else {
+                    dest
+                };
+                println!(
+                    "  Start your server with: {}",
+                    run.display().to_string().cyan()
+                );
+            }
+
+            ServerCommand::Versions(args) => {
+                let channel = if args.stable {
+                    Some(server::Channel::Stable)
+                } else if args.canary {
+                    Some(server::Channel::Canary)
+                } else if args.nightly {
+                    Some(server::Channel::Nightly)
+                } else {
+                    None
+                };
+
+                let all = server::versions(channel).await?;
+                let total = all.len();
+                let start = ((args.page - 1) * args.limit) as usize;
+                let page: Vec<_> = all
+                    .into_iter()
+                    .skip(start)
+                    .take(args.limit as usize)
+                    .collect();
+
+                if args.json {
+                    println!("{}", serde_json::to_string_pretty(&page)?);
+                } else {
+                    ui::print_server_versions_table(&page, start, total);
+                }
+            }
+        },
 
         Commands::SelfInstall(args) => {
             self_install::install_self(args.dir.as_deref(), args.force)?;
