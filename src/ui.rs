@@ -214,15 +214,33 @@ pub fn error(msg: impl std::fmt::Display) {
     eprintln!("{} {}", "✖".bright_red().bold(), msg);
 }
 
-/// Print a page of Pumpkin server versions. `offset` is the index of the first entry in the full list.
-pub fn print_server_versions_table(versions: &[ServerVersion], offset: usize, total: usize) {
+/// Print one page of Pumpkin server versions. `page` starts at 1 and `total` is the size of the
+/// full list.
+pub fn print_server_versions_table(
+    versions: &[ServerVersion],
+    page: usize,
+    limit: usize,
+    total: usize,
+) {
+    let pages = total.div_ceil(limit);
     if versions.is_empty() {
         if total == 0 {
             println!("{}", "No Pumpkin versions found.".yellow());
         } else {
+            let (noun, verb) = if total == 1 {
+                ("version", "fits")
+            } else {
+                ("versions", "fit")
+            };
+            let page_word = if pages == 1 { "page" } else { "pages" };
             println!(
-                "{}",
-                format!("No versions on this page (only {total} available).").yellow()
+                "{} Try '{}' or a smaller '{}'.",
+                format!(
+                    "Page {page} is empty: {total} {noun} {verb} in {pages} {page_word} ({limit} per page)."
+                )
+                .yellow(),
+                format!("--page {pages}").cyan(),
+                "--limit".cyan()
             );
         }
         return;
@@ -255,11 +273,14 @@ pub fn print_server_versions_table(versions: &[ServerVersion], offset: usize, to
     }
 
     println!("{table}");
-    let first = offset + 1;
-    let last = offset + versions.len();
-    let mut footer = format!("Showing {first}-{last} of {total}");
-    if last < total {
-        footer.push_str(&format!(" | Next page: '{}'", "--page <N>".cyan()));
+    let first = (page - 1) * limit + 1;
+    let last = first + versions.len() - 1;
+    let mut footer = format!("Showing {first}-{last} of {total} (page {page}/{pages})");
+    if page < pages {
+        footer.push_str(&format!(
+            " | Next page: '{}'",
+            format!("--page {}", page + 1).cyan()
+        ));
     }
     println!(
         "{footer} | Download with '{}'",

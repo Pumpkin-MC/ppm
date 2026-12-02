@@ -665,17 +665,14 @@ async fn run(cli: Cli) -> Result<()> {
 
                 let all = server::versions(channel).await?;
                 let total = all.len();
-                let start = ((args.page - 1) * args.limit) as usize;
-                let page: Vec<_> = all
-                    .into_iter()
-                    .skip(start)
-                    .take(args.limit as usize)
-                    .collect();
+                let (page_num, limit) = (args.page as usize, args.limit as usize);
+                let start = (page_num - 1).saturating_mul(limit);
+                let page: Vec<_> = all.into_iter().skip(start).take(limit).collect();
 
                 if args.json {
                     println!("{}", serde_json::to_string_pretty(&page)?);
                 } else {
-                    ui::print_server_versions_table(&page, start, total);
+                    ui::print_server_versions_table(&page, page_num, limit, total);
                 }
             }
         },
