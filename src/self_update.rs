@@ -6,7 +6,6 @@
 // (at your option) any later version.
 
 use std::env;
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -245,7 +244,9 @@ async fn download_and_replace(
 
     #[cfg(unix)]
     {
+        use std::fs;
         use std::os::unix::fs::PermissionsExt;
+
         fs::set_permissions(temp_path, fs::Permissions::from_mode(0o755))
             .context("Failed to mark the downloaded binary as executable")?;
     }
