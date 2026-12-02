@@ -298,16 +298,25 @@ async fn download_asset(
         );
     }
 
-    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create directory '{}'", parent.display()))?;
-    }
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)
+        .with_context(|| format!("Failed to create directory '{}'", dir.display()))?;
 
-    let temp_path = dest.with_extension("tmp.download");
+    let temp_file = tempfile::Builder::new()
+        .prefix(".pumpkin-")
+        .suffix(".download")
+        .tempfile_in(dir)
+        .with_context(|| format!("Failed to create a temporary file in '{}'", dir.display()))?;
     let pb = download_progress_bar(resp.content_length());
-    let mut file = tokio::fs::File::create(&temp_path)
-        .await
-        .with_context(|| format!("Failed to create temporary file: {}", temp_path.display()))?;
+    let mut file = tokio::fs::File::from_std(
+        temp_file
+            .as_file()
+            .try_clone()
+            .context("Failed to open temporary file")?,
+    );
     let mut hasher = Sha256::new();
     let mut stream = resp.bytes_stream();
     let mut downloaded: u64 = 0;
@@ -327,14 +336,10 @@ async fn download_asset(
     .await;
     drop(file);
     pb.finish_and_clear();
+    written?;
 
     let actual = to_hex(&hasher.finalize());
-    if let Err(err) = written {
-        let _ = fs::remove_file(&temp_path);
-        return Err(err);
-    }
     if !actual.eq_ignore_ascii_case(expected) {
-        let _ = fs::remove_file(&temp_path);
         bail!(
             "Checksum mismatch for '{}': expected {expected}, got {actual}",
             asset.name
@@ -342,21 +347,19 @@ async fn download_asset(
     }
 
     #[cfg(unix)]
-    if executable {
+    {
         use std::os::unix::fs::PermissionsExt;
-        if let Err(err) = fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o755)) {
-            let _ = fs::remove_file(&temp_path);
-            return Err(err).context("Failed to mark the downloaded binary as executable");
-        }
+        let mode = if executable { 0o755 } else { 0o644 };
+        fs::set_permissions(temp_file.path(), fs::Permissions::from_mode(mode))
+            .context("Failed to set permissions on the downloaded file")?;
     }
     #[cfg(not(unix))]
     let _ = executable;
 
-    if let Err(err) = fs::rename(&temp_path, dest) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(err)
-            .with_context(|| format!("Failed to move downloaded file to '{}'", dest.display()));
-    }
+    temp_file
+        .persist(dest)
+        .map_err(|err| err.error)
+        .with_context(|| format!("Failed to move downloaded file to '{}'", dest.display()))?;
 
     Ok(())
 }
