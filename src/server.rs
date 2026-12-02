@@ -185,7 +185,11 @@ pub async fn download(options: DownloadOptions) -> Result<PathBuf> {
         "pumpkin"
     };
     let dest = match options.output {
-        Some(path) if path.is_dir() => path.join(default_name),
+        Some(path)
+            if path.is_dir() || path.to_string_lossy().ends_with(std::path::is_separator) =>
+        {
+            path.join(default_name)
+        }
         Some(path) => path,
         None => PathBuf::from(default_name),
     };
@@ -340,14 +344,19 @@ async fn download_asset(
     #[cfg(unix)]
     if executable {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o755))
-            .context("Failed to mark the downloaded binary as executable")?;
+        if let Err(err) = fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o755)) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(err).context("Failed to mark the downloaded binary as executable");
+        }
     }
     #[cfg(not(unix))]
     let _ = executable;
 
-    fs::rename(&temp_path, dest)
-        .with_context(|| format!("Failed to move downloaded file to '{}'", dest.display()))?;
+    if let Err(err) = fs::rename(&temp_path, dest) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(err)
+            .with_context(|| format!("Failed to move downloaded file to '{}'", dest.display()));
+    }
 
     Ok(())
 }
@@ -434,6 +443,7 @@ fn http_client() -> Result<Client> {
             env!("CARGO_PKG_VERSION")
         ))
         .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(60))
         .build()
         .context("Failed to initialize HTTP client")
 }

@@ -277,7 +277,7 @@ pub struct ServerDownloadArgs {
     #[arg(long, value_enum)]
     pub arch: Option<TargetArch>,
 
-    /// Download the statically linked musl build (Linux only, auto-detected on Alpine)
+    /// Download the statically linked musl build (Linux only, auto-detected on Alpine unless --os is given)
     #[arg(long)]
     pub musl: bool,
 
