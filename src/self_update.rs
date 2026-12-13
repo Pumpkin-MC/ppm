@@ -21,6 +21,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::install_source;
 use crate::installer::download_progress_bar;
+use crate::tr;
 use crate::ui;
 
 const REPO: &str = "Pumpkin-MC/ppm";
@@ -33,15 +34,6 @@ const CURRENT_COMMIT: &str = env!("PPM_GIT_COMMIT");
 pub enum Channel {
     Stable,
     Nightly,
-}
-
-impl Channel {
-    fn label(self) -> &'static str {
-        match self {
-            Channel::Stable => "stable",
-            Channel::Nightly => "nightly",
-        }
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -68,7 +60,7 @@ pub async fn self_update(
     force: bool,
     break_system_package: bool,
 ) -> Result<()> {
-    let current_exe = env::current_exe().context("Failed to locate the running ppm executable")?;
+    let current_exe = env::current_exe().with_context(|| tr!("self_install.get_exe_failed"))?;
 
     let manager = install_source::detect(&current_exe);
 
@@ -76,16 +68,16 @@ pub async fn self_update(
         && !check_only
     {
         if !break_system_package {
-            bail!(
-                "ppm at '{}' was installed by {}, so it won't update itself.\n  {}\n  Use '--break-system-package' to replace it anyway (this can confuse your package manager).",
-                current_exe.display(),
-                manager.describe(),
-                manager.update_hint()
-            );
+            bail!(tr!(
+                "self_update.managed",
+                path = current_exe.display(),
+                manager = manager.describe(),
+                hint = manager.update_hint()
+            ));
         }
-        ui::warn(format!(
-            "ppm was installed by {}, replacing it anyway because of --break-system-package.",
-            manager.describe()
+        ui::warn(tr!(
+            "self_update.replacing_managed",
+            manager = manager.describe()
         ));
     }
 
@@ -93,20 +85,20 @@ pub async fn self_update(
         .user_agent(format!("ppm/{CURRENT_VERSION} (Pumpkin Package Manager)"))
         .timeout(Duration::from_secs(300))
         .build()
-        .context("Failed to initialize HTTP client")?;
+        .with_context(|| tr!("common.http_init_failed"))?;
 
     let release = fetch_release(&http, channel).await?;
     let release_commit = fetch_tag_commit(&http, &release.tag_name).await?;
 
-    ui::info(format!(
-        "Current version: {}",
-        describe(CURRENT_VERSION, CURRENT_COMMIT).cyan()
+    ui::info(tr!(
+        "self_update.current",
+        version = describe(CURRENT_VERSION, CURRENT_COMMIT).cyan()
     ));
-    ui::info(format!(
-        "Latest {} build: {}",
-        channel.label(),
-        describe(&release.tag_name, &release_commit).bright_green()
-    ));
+    let latest = describe(&release.tag_name, &release_commit).bright_green();
+    ui::info(match channel {
+        Channel::Stable => tr!("self_update.latest_stable", version = latest),
+        Channel::Nightly => tr!("self_update.latest_nightly", version = latest),
+    });
 
     let update_available = needs_update(
         channel,
@@ -117,31 +109,23 @@ pub async fn self_update(
     );
 
     if !update_available && !force {
-        ui::success("ppm is already up to date.");
+        ui::success(tr!("self_update.up_to_date"));
         return Ok(());
     }
 
     if check_only {
         match &manager {
-            Some(manager) => {
-                let how = match &manager.update_command {
-                    Some(command) => format!("update it with `{command}`"),
-                    None => "update it through your package manager".to_string(),
-                };
-                ui::info(format!(
-                    "A newer release is available on GitHub. ppm was installed by {}, {how} once the new version is packaged.",
-                    manager.describe()
-                ));
-            }
+            Some(manager) => ui::info(tr!(
+                "self_update.available_managed",
+                manager = manager.describe(),
+                hint = manager.update_hint()
+            )),
             None => {
                 let command = match channel {
                     Channel::Stable => "ppm self-update",
                     Channel::Nightly => "ppm self-update --nightly",
                 };
-                ui::info(format!(
-                    "An update is available. Run '{}' to install it.",
-                    command.cyan()
-                ));
+                ui::info(tr!("self_update.available", command = command.cyan()));
             }
         }
         return Ok(());
@@ -153,23 +137,25 @@ pub async fn self_update(
         .iter()
         .find(|a| a.name == asset_name)
         .with_context(|| {
-            format!(
-                "Release '{}' has no '{asset_name}' binary. Download it manually from https://github.com/{REPO}/releases",
-                release.tag_name
+            tr!(
+                "self_update.asset_missing",
+                tag = release.tag_name,
+                asset = asset_name,
+                repo = REPO
             )
         })?;
 
     let temp_file = tempfile::Builder::new()
         .prefix("ppm-self-update-")
         .tempfile()
-        .context("Failed to create temporary file")?;
+        .with_context(|| tr!("self_update.create_temp_failed"))?;
 
     download_and_replace(&http, asset, &temp_file, &current_exe).await?;
 
-    ui::success(format!(
-        "Updated ppm to {} at {}",
-        release.tag_name.bright_green().bold(),
-        current_exe.display().to_string().cyan()
+    ui::success(tr!(
+        "self_update.updated",
+        version = release.tag_name.bright_green().bold(),
+        path = current_exe.display().to_string().cyan()
     ));
 
     Ok(())
@@ -181,19 +167,19 @@ async fn download_and_replace(
     temp_file: &NamedTempFile,
     current_exe: &Path,
 ) -> Result<()> {
-    ui::info(format!("Downloading {}...", asset.name.cyan()));
+    ui::info(tr!("self_update.downloading", asset = asset.name.cyan()));
 
     let resp = http
         .get(&asset.browser_download_url)
         .send()
         .await
-        .context("Failed to connect to GitHub")?;
+        .with_context(|| tr!("self_update.connect_failed"))?;
     if !resp.status().is_success() {
-        bail!(
-            "Failed to download '{}' ({})",
-            asset.browser_download_url,
-            resp.status()
-        );
+        bail!(tr!(
+            "self_update.download_failed",
+            url = asset.browser_download_url,
+            status = resp.status()
+        ));
     }
 
     let pb = download_progress_bar(resp.content_length());
@@ -202,23 +188,25 @@ async fn download_and_replace(
         temp_file
             .as_file()
             .try_clone()
-            .context("Failed to open temporary file")?,
+            .with_context(|| tr!("self_update.open_temp_failed"))?,
     );
     let mut hasher = Sha256::new();
     let mut stream = resp.bytes_stream();
     let mut downloaded: u64 = 0;
 
     while let Some(item) = stream.next().await {
-        let chunk = item.context("Error while downloading file stream")?;
+        let chunk = item.with_context(|| tr!("installer.stream_error"))?;
         hasher.update(&chunk);
         file.write_all(&chunk)
             .await
-            .context("Error writing chunk to file")?;
+            .with_context(|| tr!("installer.write_chunk_error"))?;
         downloaded += chunk.len() as u64;
         pb.set_position(downloaded);
     }
 
-    file.flush().await.context("Failed to flush file")?;
+    file.flush()
+        .await
+        .with_context(|| tr!("installer.flush_failed"))?;
     drop(file);
     pb.finish_and_clear();
 
@@ -230,16 +218,15 @@ async fn download_and_replace(
         Some(expected) => {
             let actual = to_hex(&hasher.finalize());
             if !actual.eq_ignore_ascii_case(expected) {
-                bail!(
-                    "Checksum mismatch for '{}': expected {expected}, got {actual}",
-                    asset.name
-                );
+                bail!(tr!(
+                    "self_update.checksum_mismatch",
+                    asset = asset.name,
+                    expected = expected,
+                    actual = actual
+                ));
             }
         }
-        None => bail!(
-            "GitHub did not report a SHA-256 checksum for '{}', refusing to install an unverified binary",
-            asset.name
-        ),
+        None => bail!(tr!("self_update.checksum_missing", asset = asset.name)),
     }
 
     #[cfg(unix)]
@@ -247,15 +234,11 @@ async fn download_and_replace(
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(temp_path, fs::Permissions::from_mode(0o755))
-            .context("Failed to mark the downloaded binary as executable")?;
+            .with_context(|| tr!("self_update.chmod_failed"))?;
     }
 
-    self_replace::self_replace(temp_path).with_context(|| {
-        format!(
-            "Failed to replace '{}'. Check that you have write permission to it (it may need elevated privileges)",
-            current_exe.display()
-        )
-    })?;
+    self_replace::self_replace(temp_path)
+        .with_context(|| tr!("self_update.replace_failed", path = current_exe.display()))?;
 
     Ok(())
 }
@@ -269,7 +252,7 @@ async fn fetch_release(http: &Client, channel: Channel) -> Result<Release> {
     let resp = send_api(http.get(&url)).await?;
     resp.json()
         .await
-        .context("Failed to parse GitHub release response")
+        .with_context(|| tr!("self_update.parse_release_failed"))
 }
 
 /// Resolves the commit SHA a tag points to.
@@ -283,7 +266,7 @@ async fn fetch_tag_commit(http: &Client, tag: &str) -> Result<String> {
     let sha = resp
         .text()
         .await
-        .context("Failed to read commit SHA from GitHub")?;
+        .with_context(|| tr!("self_update.read_commit_failed"))?;
     Ok(sha.trim().to_string())
 }
 
@@ -297,18 +280,17 @@ async fn send_api(request: RequestBuilder) -> Result<reqwest::Response> {
     let resp = request
         .send()
         .await
-        .context("Failed to connect to the GitHub API")?;
+        .with_context(|| tr!("self_update.api_connect_failed"))?;
 
     match resp.status() {
         status if status.is_success() => Ok(resp),
-        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => bail!(
-            "GitHub API rate limit reached ({}). Try again later or set GITHUB_TOKEN to raise the limit.",
-            resp.status()
-        ),
-        StatusCode::NOT_FOUND => bail!("Release not found on https://github.com/{REPO}/releases"),
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
+            bail!(tr!("self_update.rate_limit", status = resp.status()))
+        }
+        StatusCode::NOT_FOUND => bail!(tr!("self_update.release_not_found", repo = REPO)),
         status => {
             let text = resp.text().await.unwrap_or_default();
-            bail!("GitHub API error ({status}): {text}")
+            bail!(tr!("self_update.api_error", status = status, text = text))
         }
     }
 }
@@ -321,9 +303,12 @@ fn asset_name() -> Result<&'static str> {
         ("linux", "aarch64") => "ppm-ARM64-Linux",
         ("macos", "aarch64") => "ppm-ARM64-macOS",
         ("windows", "x86_64") => "ppm-X64-Windows.exe",
-        (os, arch) => bail!(
-            "No prebuilt ppm binary is published for {os}/{arch}. Build it from source: https://github.com/{REPO}"
-        ),
+        (os, arch) => bail!(tr!(
+            "self_update.unsupported_platform",
+            os = os,
+            arch = arch,
+            repo = REPO
+        )),
     };
     Ok(name)
 }

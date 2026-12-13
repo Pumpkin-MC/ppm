@@ -25,7 +25,7 @@ pub struct MarketClient {
 }
 
 impl MarketClient {
-    pub fn new(base_url: impl Into<String>) -> Self {
+    pub fn new(base_url: impl Into<String>) -> Result<Self> {
         let mut base = base_url.into();
         if base.ends_with('/') {
             base.pop();
@@ -41,12 +41,12 @@ impl MarketClient {
             .default_headers(headers)
             .timeout(Duration::from_secs(30))
             .build()
-            .expect("Failed to initialize HTTP client");
+            .with_context(|| tr!("common.http_init_failed"))?;
 
-        Self {
+        Ok(Self {
             base_url: base,
             http,
-        }
+        })
     }
 
     /// List or search plugins with query parameters.

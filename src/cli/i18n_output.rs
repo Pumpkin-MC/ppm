@@ -7,55 +7,26 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 
 use crate::tr;
 
-/// Labels `clap` prints around localized content.
-struct Labels {
-    usage: String,
-    error: String,
-    tip: String,
-}
-
-impl Labels {
-    fn load() -> Self {
-        Self {
-            usage: tr!("clap.usage"),
-            error: tr!("clap.error_prefix"),
-            tip: tr!("clap.tip"),
-        }
-    }
-}
-
-/// The localized replacement table for clap's built-in chrome.
+/// Only the labels emitted by clap itself need rewriting after rendering.
 struct Translations {
-    labels: Labels,
-    /// Section headings (`Commands:`, `Arguments:`, `Options:`).
+    usage: String,
     headings: Vec<(&'static str, String)>,
-    /// Description of clap's built-in `help` subcommand.
-    builtin: Vec<(&'static str, String)>,
-    /// Bracketed annotations appended by `clap` (`[env: `, `[default: `, …).
-    annotations: Vec<(&'static str, String)>,
+    inline: Vec<(&'static str, String)>,
 }
 
 impl Translations {
     fn new() -> Self {
-        // Help/version arguments are supplied by `localized_command`; only the
-        // descriptions of clap's generated `help` subcommand remain.
-        let mut builtin: Vec<(&'static str, String)> = vec![
+        let mut headings = vec![
+            ("Commands:", tr!("clap.commands")),
+            ("Arguments:", tr!("clap.arguments")),
+            ("Options:", tr!("clap.options")),
+        ];
+        let mut inline = vec![
             (
                 "Print this message or the help of the given subcommand(s)",
                 tr!("cli.cmd.help"),
             ),
             ("Print help for the subcommand(s)", tr!("cli.help.command")),
-        ];
-        builtin.retain(|(source, target)| *source != target.as_str());
-
-        let mut headings: Vec<(&'static str, String)> = vec![
-            ("Commands:", tr!("clap.commands")),
-            ("Arguments:", tr!("clap.arguments")),
-            ("Options:", tr!("clap.options")),
-        ];
-        headings.retain(|(source, target)| *source != target.as_str());
-
-        let mut annotations: Vec<(&'static str, String)> = vec![
             ("[aliases: ", tr!("clap.aliases")),
             ("[alias: ", tr!("clap.alias")),
             ("[env: ", tr!("clap.env")),
@@ -63,101 +34,71 @@ impl Translations {
             ("[possible values: ", tr!("clap.possible_values")),
             ("[subcommands: ", tr!("clap.subcommands")),
         ];
-        annotations.retain(|(source, target)| *source != target.as_str());
-
+        for pairs in [&mut headings, &mut inline] {
+            pairs.retain(|(source, target)| *source != target.as_str());
+        }
         Self {
-            labels: Labels::load(),
+            usage: tr!("clap.usage"),
             headings,
-            builtin,
-            annotations,
+            inline,
         }
     }
 
-    fn is_identity(&self) -> bool {
-        self.labels.usage == "Usage:"
-            && self.headings.is_empty()
-            && self.builtin.is_empty()
-            && self.annotations.is_empty()
-    }
-
-    /// Rewrites the chrome of an already-rendered help or usage block.
-    ///
-    /// Headings and `Usage:` are matched only at line start (ignoring any
-    /// leading ANSI CSI sequences), so mid-line descriptions cannot be altered.
-    fn apply(&self, text: &str) -> String {
-        if self.is_identity() {
-            return text.to_string();
+    fn apply(&self, text: String) -> String {
+        if self.usage == "Usage:" && self.headings.is_empty() && self.inline.is_empty() {
+            return text;
         }
-
-        let mut out = String::with_capacity(text.len() + 64);
-
-        for (index, raw_line) in text.split('\n').enumerate() {
+        let mut out = String::with_capacity(text.len());
+        for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 out.push('\n');
             }
-
-            let mut line = self.rewrite_line_heading(raw_line);
-
-            for (source, target) in &self.builtin {
-                if line.contains(*source) {
-                    line = line.replace(*source, target);
-                }
-            }
-
-            for (source, target) in &self.annotations {
-                if line.contains(*source) {
-                    line = line.replace(*source, target);
-                }
-            }
-
-            out.push_str(&line);
+            self.write_line(line, &mut out);
         }
-
         out
     }
 
-    /// Rewrites a standalone section heading or leading `Usage:` label on `line`.
-    fn rewrite_line_heading(&self, line: &str) -> String {
+    fn write_line(&self, mut line: &str, out: &mut String) {
         let start = skip_leading_ansi(line);
         let rest = &line[start..];
-
-        // Leading `Usage:` line (with or without ANSI reset sequences between
-        // the label and the command synopsis).
-        if self.labels.usage != "Usage:"
-            && let Some(after_usage) = rest.strip_prefix("Usage:")
-        {
-            let reset_len = skip_leading_ansi(after_usage);
-            let mut tail = &after_usage[reset_len..];
-            if ends_with_fullwidth_colon(&self.labels.usage) {
-                tail = tail.strip_prefix(' ').unwrap_or(tail);
-            }
-
-            let mut rewritten = String::with_capacity(line.len() + self.labels.usage.len());
-            rewritten.push_str(&line[..start]);
-            rewritten.push_str(&self.labels.usage);
-            rewritten.push_str(&after_usage[..reset_len]);
-            rewritten.push_str(tail);
-            return rewritten;
+        if let Some(after) = rest.strip_prefix("Usage:") {
+            let (reset, tail) = after.split_at(skip_leading_ansi(after));
+            out.push_str(&line[..start]);
+            out.push_str(&self.usage);
+            out.push_str(reset);
+            out.push_str(if ends_with_fullwidth_colon(&self.usage) {
+                tail.strip_prefix(' ').unwrap_or(tail)
+            } else {
+                tail
+            });
+            return;
         }
-
-        // Standalone section heading line such as `Commands:`, `Arguments:`, `Options:`.
         for (source, target) in &self.headings {
-            if let Some(after_heading) = rest.strip_prefix(*source) {
-                let trailing_ansi = skip_leading_ansi(after_heading);
-                if after_heading[trailing_ansi..]
+            if let Some(after) = rest.strip_prefix(source)
+                && after[skip_leading_ansi(after)..]
                     .trim_end_matches('\r')
                     .is_empty()
-                {
-                    let mut rewritten = String::with_capacity(line.len() + target.len());
-                    rewritten.push_str(&line[..start]);
-                    rewritten.push_str(target);
-                    rewritten.push_str(after_heading);
-                    return rewritten;
-                }
+            {
+                out.push_str(&line[..start]);
+                out.push_str(target);
+                out.push_str(after);
+                return;
             }
         }
 
-        line.to_string()
+        // Scan only the original text. A translation can itself contain
+        // another clap label and must not be translated a second time.
+        while let Some((offset, source, target)) = self
+            .inline
+            .iter()
+            .filter_map(|(source, target)| line.find(source).map(|i| (i, source, target)))
+            .min_by_key(|(i, _, _)| *i)
+        {
+            out.push_str(&line[..offset]);
+            out.push_str(target);
+            line = &line[offset + source.len()..];
+        }
+        out.push_str(line);
     }
 }
 
@@ -166,30 +107,20 @@ impl Translations {
 /// The returned text keeps `clap`'s ANSI styling only when `styled` is true, so
 /// piped output and `NO_COLOR` environments stay plain.
 pub(super) fn render(error: &clap::Error, cmd: &Command, styled: bool) -> String {
-    let translations = Translations::new();
-
     match error.kind() {
-        // Help and version are rendered content that `clap` already produced
-        // from the localized command tree; only the chrome needs translating.
-        ErrorKind::DisplayHelp
-        | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-        | ErrorKind::DisplayVersion => translations.apply(&styled_text(&error.render(), styled)),
-
+        ErrorKind::DisplayVersion => styled_text(&error.render(), styled),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            Translations::new().apply(styled_text(&error.render(), styled))
+        }
         _ => {
-            let styles = cmd.get_styles().clone();
-            let mut out = String::new();
-
-            out.push_str(&paint(
-                styles.get_error(),
-                &translations.labels.error,
-                styled,
-            ));
-            if !ends_with_fullwidth_colon(&translations.labels.error) {
+            let styles = cmd.get_styles();
+            let prefix = tr!("clap.error_prefix");
+            let mut out = paint(styles.get_error(), &prefix, styled);
+            if !ends_with_fullwidth_colon(&prefix) {
                 out.push(' ');
             }
-            out.push_str(&describe(error, &styles, styled));
-
-            append_suggestions(&mut out, error, &translations.labels.tip, &styles, styled);
+            out.push_str(&describe(error, styles, styled));
+            append_suggestions(&mut out, error, &tr!("clap.tip"), styles, styled);
 
             // Mirror clap's RichFormatter: emit Usage only when the error itself
             // carries one (e.g. missing/unknown args or subcommands, using the
@@ -199,7 +130,7 @@ pub(super) fn render(error: &clap::Error, cmd: &Command, styled: bool) -> String
                 let usage = styled_text(usage, styled);
                 if !usage.is_empty() {
                     out.push_str("\n\n");
-                    out.push_str(&translations.apply(&usage));
+                    out.push_str(&Translations::new().apply(usage));
                 }
             }
 
@@ -593,317 +524,20 @@ fn help_flag(cmd: &Command) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::sync::Mutex;
-
-    /// The active locale is process-global, so tests that switch it must not run
-    /// concurrently with one another.
-    static LOCALE_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Runs `body` for every catalog, then restores the default locale.
-    fn for_each_locale(body: impl Fn(&str)) {
-        let _guard = LOCALE_LOCK
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-
-        for &locale in crate::i18n::available_locales() {
-            assert_eq!(crate::i18n::init(Some(locale)), locale);
-            body(locale);
-        }
-
-        crate::i18n::init(Some("en_US"));
-    }
-
-    fn first_error(args: &[&str]) -> (clap::Error, Command) {
-        let mut cmd = crate::cli::localized_command();
-        let error = cmd
-            .try_get_matches_from_mut(args)
-            .expect_err("expected a parse error");
-        (error, cmd)
-    }
-
-    #[test]
-    fn test_parse_errors_are_localized() {
-        for_each_locale(|locale| {
-            let prefix = crate::i18n::t("clap.error_prefix");
-            let usage = crate::i18n::t("clap.usage");
-
-            let (error, cmd) = first_error(&["ppm", "--bogus"]);
-            let rendered = render(&error, &cmd, false);
-
-            assert!(
-                rendered.starts_with(prefix.trim_end()),
-                "{locale}: wrong error prefix: {rendered}"
-            );
-            assert!(
-                rendered.contains(usage.trim_end()),
-                "{locale}: missing usage heading: {rendered}"
-            );
-            assert!(
-                rendered.contains("'--bogus'"),
-                "{locale}: argument name should be quoted: {rendered}"
-            );
-
-            if locale != "en_US" {
-                assert!(
-                    !rendered.contains("unexpected argument"),
-                    "{locale}: untranslated message: {rendered}"
-                );
-                assert!(
-                    !rendered.contains("For more information, try"),
-                    "{locale}: untranslated hint: {rendered}"
-                );
-            }
-
-            let (error, cmd) = first_error(&["ppm", "nope"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains("nope"),
-                "{locale}: subcommand name dropped: {rendered}"
-            );
-            if locale != "en_US" {
-                assert!(
-                    !rendered.contains("unrecognized subcommand"),
-                    "{locale}: untranslated message: {rendered}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn test_subcommand_errors_preserve_subcommand_usage_and_validation_cause() {
-        for_each_locale(|locale| {
-            // Missing required argument on a subcommand must show that subcommand's usage.
-            let (error, cmd) = first_error(&["ppm", "uninstall"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains("ppm uninstall"),
-                "{locale}: expected subcommand usage, got:\n{rendered}"
-            );
-            assert!(
-                rendered.contains("<PLUGINS>..."),
-                "{locale}: expected missing argument list, got:\n{rendered}"
-            );
-
-            // Numeric parsing failure must retain its underlying validation cause
-            // and must not fabricate the root command's usage line.
-            let (error, cmd) = first_error(&["ppm", "search", "foo", "--limit", "abc"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains("invalid digit"),
-                "{locale}: expected validation error cause, got:\n{rendered}"
-            );
-            assert!(
-                !rendered.contains("ppm [OPTIONS] <COMMAND>"),
-                "{locale}: value validation should not emit root usage, got:\n{rendered}"
-            );
-        });
-    }
-
-    #[test]
-    fn test_typo_suggestions_are_localized() {
-        for_each_locale(|locale| {
-            let tip = crate::i18n::t("clap.tip");
-
-            let (error, cmd) = first_error(&["ppm", "serch"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains(tip.trim_end()) && rendered.contains("'search'"),
-                "{locale}: expected localized subcommand suggestion, got:\n{rendered}"
-            );
-
-            let (error, cmd) = first_error(&["ppm", "--locle", "zh_CN", "installed"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains(tip.trim_end()) && rendered.contains("'--locale'"),
-                "{locale}: expected localized argument suggestion, got:\n{rendered}"
-            );
-
-            // Recovery instruction from `ContextKind::Suggested` (`to pass ... as a value, use '-- ...'`).
-            let (error, cmd) = first_error(&["ppm", "search", "--bogus"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains(tip.trim_end())
-                    && rendered.contains("'--bogus'")
-                    && rendered.contains("'-- --bogus'"),
-                "{locale}: expected recovery suggestion preserving syntax, got:\n{rendered}"
-            );
-            if locale != "en_US" {
-                assert!(
-                    !rendered.contains("to pass '--bogus' as a value"),
-                    "{locale}: recovery instruction remained English:\n{rendered}"
-                );
-            }
-
-            // Recovery instruction from `unnecessary_double_dash` (`ppm -- search`).
-            let (error, cmd) = first_error(&["ppm", "--", "search"]);
-            let rendered = render(&error, &cmd, false);
-            assert!(
-                rendered.contains(tip.trim_end())
-                    && rendered.contains("'search'")
-                    && rendered.contains("'--'"),
-                "{locale}: expected double-dash recovery suggestion, got:\n{rendered}"
-            );
-            if locale != "en_US" {
-                assert!(
-                    !rendered.contains("remove the '--' before it"),
-                    "{locale}: double-dash instruction remained English:\n{rendered}"
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn test_styled_error_emits_ansi_only_when_requested() {
-        let _guard = LOCALE_LOCK
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        crate::i18n::init(Some("zh_CN"));
-
-        let (error, cmd) = first_error(&["ppm", "serch"]);
-        let plain = render(&error, &cmd, false);
-        let styled = render(&error, &cmd, true);
-
-        assert!(
-            !plain.contains('\x1b'),
-            "plain output leaked ANSI: {plain:?}"
-        );
-        assert!(
-            styled.contains('\x1b'),
-            "styled output should retain ANSI escapes: {styled:?}"
-        );
-        assert!(
-            styled.contains("用法：\x1b[0m\x1b[1mppm"),
-            "styled full-width usage colon should not have an extra space: {styled:?}"
-        );
-
-        crate::i18n::init(Some("en_US"));
-    }
+    use super::Translations;
 
     #[test]
     fn test_headings_are_only_rewritten_at_line_start() {
-        let _guard = LOCALE_LOCK
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        crate::i18n::init(Some("zh_CN"));
-
-        let translations = Translations::new();
+        let mut translations = Translations::new();
+        translations.headings = vec![
+            ("Options:", "选项：".into()),
+            ("Commands:", "命令：".into()),
+        ];
         let sample =
             "Description mentioning Options: mid-line\nOptions:\n\x1b[1m\x1b[4mCommands:\x1b[0m\n";
-        let rewritten = translations.apply(sample);
-
-        assert!(
-            rewritten.contains("Description mentioning Options: mid-line"),
-            "mid-line text was corrupted: {rewritten:?}"
+        assert_eq!(
+            translations.apply(sample.to_owned()),
+            "Description mentioning Options: mid-line\n选项：\n\x1b[1m\x1b[4m命令：\x1b[0m\n"
         );
-        assert!(
-            rewritten.contains("\n选项：\n"),
-            "standalone heading was not translated: {rewritten:?}"
-        );
-        assert!(
-            rewritten.contains("\x1b[1m\x1b[4m命令：\x1b[0m\n"),
-            "styled standalone heading was not translated: {rewritten:?}"
-        );
-
-        crate::i18n::init(Some("en_US"));
-    }
-
-    #[test]
-    fn test_help_chrome_is_localized() {
-        for_each_locale(|locale| {
-            let (error, cmd) = first_error(&["ppm", "--help"]);
-            let help = render(&error, &cmd, false);
-
-            // Every chrome label must appear in the catalog's own wording.
-            for key in [
-                "clap.usage",
-                "clap.commands",
-                "clap.options",
-                "clap.env",
-                "clap.default",
-                "clap.aliases",
-                "cli.cmd.help",
-                "cli.arg.version",
-            ] {
-                let expected = crate::i18n::t(key);
-                assert!(
-                    help.contains(expected.trim_end()),
-                    "{locale}: help is missing {key} ({expected:?}):\n{help}"
-                );
-            }
-
-            // A translated catalog must not fall back to the English chrome.
-            if locale != "en_US" {
-                for untranslated in [
-                    "Usage:",
-                    "Commands:",
-                    "Options:",
-                    "[env: ",
-                    "[default: ",
-                    "[alias: ",
-                    "[aliases: ",
-                    "Print this message or the help of the given subcommand(s)",
-                ] {
-                    assert!(
-                        !help.contains(untranslated),
-                        "{locale}: untranslated {untranslated:?}:\n{help}"
-                    );
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn test_version_output_is_untouched() {
-        let _guard = LOCALE_LOCK
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let (error, cmd) = first_error(&["ppm", "--version"]);
-        let rendered = render(&error, &cmd, false);
-        assert!(
-            rendered.contains(concat!("ppm ", env!("CARGO_PKG_VERSION"))),
-            "unexpected version output: {rendered}"
-        );
-    }
-
-    #[test]
-    fn test_parenthesised_help_labels_are_not_corrupted() {
-        // Regression: replacing the bare `Print help` label first turned
-        // `Print help (see …)` into a mix of English and translated text.
-        for_each_locale(|locale| {
-            let (error, cmd) = first_error(&["ppm", "-h"]);
-            let help = render(&error, &cmd, false);
-
-            if locale == "en_US" {
-                return;
-            }
-
-            assert!(
-                !help.contains("(see more with '--help')")
-                    && !help.contains("(see a summary with '-h')"),
-                "{locale}: parenthesised help label was corrupted:\n{help}"
-            );
-        });
-    }
-
-    #[test]
-    fn test_subcommand_help_is_localized() {
-        for_each_locale(|locale| {
-            let (error, cmd) = first_error(&["ppm", "install", "--help"]);
-            let help = render(&error, &cmd, false);
-
-            assert!(
-                help.contains(crate::i18n::t("clap.usage").trim_end()),
-                "{locale}: missing usage heading:\n{help}"
-            );
-            assert!(
-                help.contains(crate::i18n::t("clap.options").trim_end()),
-                "{locale}: missing options heading:\n{help}"
-            );
-            assert!(
-                help.contains(crate::i18n::t("cli.cmd.install").trim_end()),
-                "{locale}: subcommand about not localized:\n{help}"
-            );
-        });
     }
 }

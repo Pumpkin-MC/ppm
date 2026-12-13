@@ -44,7 +44,7 @@ async fn run(cli: Cli) -> Result<()> {
     let _ = self_install::ensure_installed_in_path();
 
     let plugins_dir = cli.resolved_plugins_dir();
-    let client = MarketClient::new(cli.market_url);
+    let client = MarketClient::new(cli.market_url)?;
 
     match cli.command {
         Commands::Search(args) => {

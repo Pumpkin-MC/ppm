@@ -57,10 +57,13 @@ fn validate_plugin_name(input: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-fn validate_metadata_text(input: &str, empty_key: &str) -> std::result::Result<(), String> {
+fn validate_metadata_text(
+    input: &str,
+    empty_error: fn() -> String,
+) -> std::result::Result<(), String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(crate::i18n::t(empty_key));
+        return Err(empty_error());
     }
     if trimmed
         .chars()
@@ -101,14 +104,16 @@ pub fn run_wizard(config: WizardConfig) -> Result<PathBuf> {
     let default_author = get_default_author();
     let author = match config.author {
         Some(a) if !a.trim().is_empty() => {
-            if let Err(msg) = validate_metadata_text(&a, "wizard.author_empty") {
+            if let Err(msg) = validate_metadata_text(&a, || tr!("wizard.author_empty")) {
                 bail!("{msg}");
             }
             a.trim().to_string()
         }
         _ => {
             if config.non_interactive {
-                if let Err(msg) = validate_metadata_text(&default_author, "wizard.author_empty") {
+                if let Err(msg) =
+                    validate_metadata_text(&default_author, || tr!("wizard.author_empty"))
+                {
                     bail!("{msg}");
                 }
                 default_author
@@ -117,7 +122,7 @@ pub fn run_wizard(config: WizardConfig) -> Result<PathBuf> {
                 Text::new(&prompt_author)
                     .with_default(&default_author)
                     .with_validator(|input: &str| {
-                        match validate_metadata_text(input, "wizard.author_empty") {
+                        match validate_metadata_text(input, || tr!("wizard.author_empty")) {
                             Ok(()) => Ok(inquire::validator::Validation::Valid),
                             Err(msg) => Ok(inquire::validator::Validation::Invalid(msg.into())),
                         }
@@ -133,20 +138,25 @@ pub fn run_wizard(config: WizardConfig) -> Result<PathBuf> {
     let default_desc = tr!("wizard.default_description");
     let description = match config.description {
         Some(d) if !d.trim().is_empty() => {
-            if let Err(msg) = validate_metadata_text(&d, "wizard.description_empty") {
+            if let Err(msg) = validate_metadata_text(&d, || tr!("wizard.description_empty")) {
                 bail!("{msg}");
             }
             d.trim().to_string()
         }
         _ => {
             if config.non_interactive {
-                default_desc
+                if let Err(msg) =
+                    validate_metadata_text(&default_desc, || tr!("wizard.description_empty"))
+                {
+                    bail!("{msg}");
+                }
+                default_desc.trim().to_string()
             } else {
                 let prompt_desc = tr!("wizard.prompt_description");
                 Text::new(&prompt_desc)
                     .with_default(&default_desc)
                     .with_validator(|input: &str| {
-                        match validate_metadata_text(input, "wizard.description_empty") {
+                        match validate_metadata_text(input, || tr!("wizard.description_empty")) {
                             Ok(()) => Ok(inquire::validator::Validation::Valid),
                             Err(msg) => Ok(inquire::validator::Validation::Invalid(msg.into())),
                         }
@@ -288,10 +298,10 @@ mod tests {
 
     #[test]
     fn test_validate_metadata_text_rejects_embedded_quotes_and_escapes() {
-        assert!(validate_metadata_text("Normal Author", "wizard.author_empty").is_ok());
-        assert!(validate_metadata_text("  ", "wizard.author_empty").is_err());
-        assert!(validate_metadata_text("Evil\"Author", "wizard.author_empty").is_err());
-        assert!(validate_metadata_text("Back\\slash", "wizard.description_empty").is_err());
-        assert!(validate_metadata_text("Line\nbreak", "wizard.description_empty").is_err());
+        assert!(validate_metadata_text("Normal Author", || tr!("wizard.author_empty")).is_ok());
+        assert!(validate_metadata_text("  ", || tr!("wizard.author_empty")).is_err());
+        assert!(validate_metadata_text("Evil\"Author", || tr!("wizard.author_empty")).is_err());
+        assert!(validate_metadata_text("Back\\slash", || tr!("wizard.description_empty")).is_err());
+        assert!(validate_metadata_text("Line\nbreak", || tr!("wizard.description_empty")).is_err());
     }
 }

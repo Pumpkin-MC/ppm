@@ -41,14 +41,14 @@ impl PluginLanguage {
     pub fn display_label(&self) -> String {
         match self {
             Self::Rust => tr!("lang.rust_label"),
-            Self::Python => "Python (pumpkin-api)".to_string(),
-            Self::CSharp => "C# (.NET 10 with PumpkinMC.PumpkinApi)".to_string(),
-            Self::C => "C (pumpkin-api-c)".to_string(),
-            Self::Go => "Go (github.com/Pumpkin-MC/pumpkin-api-go)".to_string(),
-            Self::Kotlin => "Kotlin (wasmWasi Multiplatform)".to_string(),
-            Self::D => "D (dlang with LDC wasm32-wasi)".to_string(),
-            Self::Zig => "Zig (native wasm32-wasi target)".to_string(),
-            Self::TypeScript => "TypeScript / JavaScript (@pumpkinmc/pumpkin-api-ts)".to_string(),
+            Self::Python => tr!("lang.python_label"),
+            Self::CSharp => tr!("lang.csharp_label"),
+            Self::C => tr!("lang.c_label"),
+            Self::Go => tr!("lang.go_label"),
+            Self::Kotlin => tr!("lang.kotlin_label"),
+            Self::D => tr!("lang.d_label"),
+            Self::Zig => tr!("lang.zig_label"),
+            Self::TypeScript => tr!("lang.typescript_label"),
         }
     }
 
