@@ -244,11 +244,10 @@ impl MarketClient {
         match resp.status() {
             StatusCode::OK => {
                 let filename = extract_filename(&resp).unwrap_or_else(|| {
-                    if let Ok(meta) = &metadata {
-                        format!("{}.wasm", meta.name.replace(' ', "_"))
-                    } else {
-                        format!("{}.wasm", id_or_name.replace(' ', "_"))
-                    }
+                    let name = metadata
+                        .as_ref()
+                        .map_or(id_or_name, |meta| meta.name.as_str());
+                    fallback_download_filename(name).replace(' ', "_")
                 });
 
                 let display_name = match &metadata {
@@ -314,20 +313,13 @@ impl MarketClient {
         }
 
         let filename = extract_filename(&resp).unwrap_or_else(|| {
-            if let Ok(parsed) = reqwest::Url::parse(url)
-                && let Some(mut segs) = parsed.path_segments()
-                && let Some(last) = segs.next_back().filter(|s| !s.is_empty())
-            {
-                let name = last.split('?').next().unwrap_or(last);
-                if let Some(safe) = sanitize_download_filename(name) {
-                    if safe.ends_with(".wasm") {
-                        return safe;
-                    } else {
-                        return format!("{safe}.wasm");
-                    }
-                }
-            }
-            "plugin.wasm".to_string()
+            let parsed = reqwest::Url::parse(url).ok();
+            let name = parsed
+                .as_ref()
+                .and_then(reqwest::Url::path_segments)
+                .and_then(|mut segments| segments.next_back())
+                .unwrap_or_default();
+            fallback_download_filename(name)
         });
 
         let display_name = filename.trim_end_matches(".wasm").to_string();
@@ -434,6 +426,14 @@ fn sanitize_download_filename(raw: &str) -> Option<String> {
     Some(leaf.to_string())
 }
 
+fn fallback_download_filename(name: &str) -> String {
+    let mut filename = sanitize_download_filename(name).unwrap_or_else(|| "plugin".to_owned());
+    if !filename.ends_with(".wasm") {
+        filename.push_str(".wasm");
+    }
+    filename
+}
+
 fn parse_content_disposition_filename(header_val: &str) -> Option<String> {
     // Example header: attachment; filename="EpicRTP.wasm"; filename*=UTF-8''EpicRTP.wasm
     for part in header_val.split(';') {
@@ -452,6 +452,15 @@ fn parse_content_disposition_filename(header_val: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_filenames_are_safe_plugin_basenames() {
+        assert_eq!(fallback_download_filename("../outside"), "outside.wasm");
+        assert_eq!(fallback_download_filename(r"author\demo.wasm"), "demo.wasm");
+        for invalid in ["..", "dir/", "C:payload", "a\0b"] {
+            assert_eq!(fallback_download_filename(invalid), "plugin.wasm");
+        }
+    }
 
     #[test]
     fn test_parse_content_disposition_filename_sanitizes_traversal() {

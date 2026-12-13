@@ -50,7 +50,7 @@ pub struct Cli {
 impl Cli {
     /// Parses CLI arguments, exiting with localized help or error output.
     pub fn parse_localized() -> Self {
-        let mut command = localized_command();
+        let mut command = i18n_output::mark_descriptions(localized_command());
         match command.try_get_matches_from_mut(std::env::args_os()) {
             Ok(matches) => Self::from_arg_matches(&matches).unwrap_or_else(|e| e.exit()),
             Err(error) => {

@@ -158,6 +158,28 @@ fn external_catalogs_extend_help_and_override_only_supplied_messages() {
 }
 
 #[test]
+fn help_preserves_overrides_that_look_like_clap_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("zh_CN.json"),
+        r#"{
+            "cli.long_about": "Print help for the subcommand(s)\nOptions:\nUsage: example",
+            "cli.cmd.search": "Search [alias: example]",
+            "cli.search.query": "Query [default: example]"
+        }"#,
+    )
+    .unwrap();
+
+    let help = |args: &[&str]| run(ppm().env("PPM_LOCALES_DIR", dir.path()).args(args), 0);
+    let root = help(&["--help"]);
+    assert!(root.starts_with("Print help for the subcommand(s)\nOptions:\nUsage: example"));
+    assert!(root.contains("Search [alias: example] [别名：find]"));
+    assert!(root.contains("用法：ppm"));
+    assert!(help(&["search", "-h"]).contains("Query [default: example]"));
+    assert!(help(&["help", "help"]).contains("打印子命令的帮助信息"));
+}
+
+#[test]
 fn invalid_overrides_are_rejected_atomically_and_keep_json_clean() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("zh_CN.json");
@@ -188,4 +210,39 @@ fn invalid_overrides_are_rejected_atomically_and_keep_json_clean() {
     assert!(output.status.success());
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[]");
     assert!(String::from_utf8_lossy(&output.stderr).contains("zh_CN.json"));
+}
+
+#[test]
+fn install_preserves_an_existing_temporary_path_even_with_force() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path().join("demo.tmp.download");
+    fs::write(&existing, b"other plugin").unwrap();
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/demo.wasm", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        for line in BufReader::new(&stream).lines() {
+            if line.unwrap().is_empty() {
+                break;
+            }
+        }
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntest")
+            .unwrap();
+    });
+
+    let output = ppm()
+        .args(["install", &url, "--force", "--plugins-dir"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("demo.tmp.download"));
+    server.join().unwrap();
+    assert_eq!(fs::read(existing).unwrap(), b"other plugin");
+    assert!(!dir.path().join("demo.wasm").exists());
 }

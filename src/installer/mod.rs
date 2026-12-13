@@ -67,16 +67,12 @@ pub async fn install_plugin(
         );
     }
 
-    let total_size = resp.content_length();
-
-    let pb = download_progress_bar(total_size);
-
     let temp_path = dest_path.with_extension("tmp.download");
+    let mut file = tokio::fs::File::create_new(&temp_path)
+        .await
+        .with_context(|| tr!("installer.create_temp_failed", path = temp_path.display()))?;
+    let pb = download_progress_bar(resp.content_length());
     let write_result: Result<()> = async {
-        let mut file = tokio::fs::File::create(&temp_path)
-            .await
-            .with_context(|| tr!("installer.create_temp_failed", path = temp_path.display()))?;
-
         let mut stream = resp.bytes_stream();
         let mut downloaded: u64 = 0;
 
@@ -95,6 +91,7 @@ pub async fn install_plugin(
         Ok(())
     }
     .await;
+    drop(file);
 
     if let Err(err) = write_result {
         pb.finish_and_clear();

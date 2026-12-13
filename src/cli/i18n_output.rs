@@ -2,10 +2,37 @@ use std::error::Error as StdError;
 use std::fmt::{Display, Write as _};
 
 use clap::Command;
-use clap::builder::{StyledStr, Styles};
+use clap::builder::{Resettable, StyledStr, Styles};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 
 use crate::tr;
+
+// Clap combines descriptions and generated labels on the same line. NUL is
+// forbidden in catalogs and argv, so it can delimit descriptions during rendering.
+const DESCRIPTION_BOUNDARY: char = '\0';
+
+pub(super) fn mark_descriptions(cmd: Command) -> Command {
+    fn mark(text: Option<&StyledStr>) -> Resettable<StyledStr> {
+        text.map(|s| {
+            StyledStr::from(format!(
+                "{DESCRIPTION_BOUNDARY}{}{DESCRIPTION_BOUNDARY}",
+                s.ansi()
+            ))
+        })
+        .into()
+    }
+
+    let about = mark(cmd.get_about());
+    let long_about = mark(cmd.get_long_about());
+    cmd.about(about)
+        .long_about(long_about)
+        .mut_args(|arg| {
+            let help = mark(arg.get_help());
+            let long_help = mark(arg.get_long_help());
+            arg.help(help).long_help(long_help)
+        })
+        .mut_subcommands(mark_descriptions)
+}
 
 /// Only the labels emitted by clap itself need rewriting after rendering.
 struct Translations {
@@ -44,16 +71,23 @@ impl Translations {
         }
     }
 
-    fn apply(&self, text: String) -> String {
+    fn apply(&self, mut text: String) -> String {
         if self.usage == "Usage:" && self.headings.is_empty() && self.inline.is_empty() {
+            text.retain(|ch| ch != DESCRIPTION_BOUNDARY);
             return text;
         }
         let mut out = String::with_capacity(text.len());
-        for (index, line) in text.split('\n').enumerate() {
-            if index > 0 {
-                out.push('\n');
+        let mut parts = text.split(DESCRIPTION_BOUNDARY);
+        while let Some(generated) = parts.next() {
+            for (i, line) in generated.split('\n').enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                self.write_line(line, &mut out);
             }
-            self.write_line(line, &mut out);
+            if let Some(description) = parts.next() {
+                out.push_str(description);
+            }
         }
         out
     }
@@ -110,7 +144,13 @@ pub(super) fn render(error: &clap::Error, cmd: &Command, styled: bool) -> String
     match error.kind() {
         ErrorKind::DisplayVersion => styled_text(&error.render(), styled),
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
-            Translations::new().apply(styled_text(&error.render(), styled))
+            // Plain StyledStr formatting also strips the description boundaries.
+            let help = Translations::new().apply(error.render().ansi().to_string());
+            if styled {
+                help
+            } else {
+                StyledStr::from(help).to_string()
+            }
         }
         _ => {
             let styles = cmd.get_styles();
