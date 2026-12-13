@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use clap_complete::{Shell, generate};
 
 use crate::cli;
+use crate::install_source;
 use crate::tr;
 use crate::ui;
 
@@ -92,6 +93,11 @@ pub fn ensure_installed_in_path() -> Result<()> {
     // If ppm is already installed at the destination, ensure completions exist
     if target_exe_path.exists() {
         ensure_completions_if_missing();
+        return Ok(());
+    }
+
+    // Leave binaries owned by a package manager where they are
+    if install_source::detect(&current_exe).is_some() {
         return Ok(());
     }
 
