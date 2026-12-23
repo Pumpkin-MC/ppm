@@ -37,6 +37,28 @@ cargo build --release
 # Binary available at target/release/ppm
 ```
 
+### Updating ppm
+
+`ppm` can update itself to the latest release published on GitHub:
+
+```bash
+# Update to the latest stable release
+ppm self-update
+
+# Only check whether a newer version is available
+ppm self-update --check
+
+# Switch to (or update) the latest nightly build
+ppm self-update --nightly
+
+# Reinstall the latest build even if already up to date
+ppm self-update --force
+```
+
+The downloaded binary is verified against the SHA-256 checksum reported by GitHub before replacing the running executable.
+
+If `ppm` was installed through a package manager (pacman/AUR, apt, rpm, apk, Homebrew, Nix, Snap, Flatpak, Scoop, Chocolatey, winget or `cargo install`), `self-update` refuses to replace it and tells you to update it through that package manager instead. Pass `--break-system-package` to replace it anyway.
+
 ---
 
 ## Command Reference
@@ -200,7 +222,44 @@ ppm new my-plugin --lang zig -y
 ppm new my-plugin --lang ts -y
 ```
 
-### 6. Automatic Shell Completions
+### 6. Downloading the Pumpkin Server (`ppm server`)
+
+Download a Pumpkin server binary from the official GitHub releases. By default `ppm` picks the latest stable build for the current OS and architecture and saves it as `./pumpkin`:
+
+```bash
+# Latest stable build for this machine
+ppm server download
+
+# Latest nightly (optimized daily build) or canary (built from every commit on master)
+ppm server download -v nightly
+ppm server download -v canary
+
+# A specific version (exact tag or prefix, the newest match wins)
+ppm server download -v 0.2.0
+ppm server download -v 0.2.0+26.3-26.51
+
+# Another platform (os: linux, macos, windows, android / arch: x64, arm64)
+ppm server download --os windows --arch arm64
+ppm server download --os linux --arch x64 --musl
+
+# Custom output file or directory, overwrite without asking
+ppm server download -o /srv/pumpkin/ -f
+```
+
+Every download is verified against the SHA-256 checksum reported by GitHub. Set `GITHUB_TOKEN` if you hit the GitHub API rate limit.
+
+List the available versions (10 per page, newest first):
+
+```bash
+ppm server versions
+ppm server versions --stable
+ppm server versions --canary
+ppm server versions --nightly
+ppm server versions --page 2
+ppm server versions --limit 20 --json
+```
+
+### 7. Automatic Shell Completions
 
 Shell completions for **Bash**, **Zsh**, and **Fish** are **automatically installed and configured by default** whenever `ppm` runs or when you run `ppm self-install`. No manual commands or completion flags are required!
 
@@ -218,6 +277,7 @@ Completions are automatically placed into:
 | `PUMPKIN_MARKET_URL` | `--market-url <URL>` | `https://market.pumpkinmc.org` | Pumpkin Marketplace API base URL |
 | `PUMPKIN_PLUGINS_DIR` | `--plugins-dir <DIR>` | Auto-detected | Directory where plugins are installed (auto-resolves server root vs plugins dir) |
 | `PPM_TOKEN` | `--token <TOKEN>` | `None` | Authentication token for private/paid plugins |
+| `GITHUB_TOKEN` | - | `None` | Optional GitHub token used by `ppm self-update` to raise the API rate limit |
 
 ---
 

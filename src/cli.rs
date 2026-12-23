@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
+use crate::server::{TargetArch, TargetOs};
+
 #[derive(Parser, Debug)]
 #[command(
     name = "ppm",
@@ -119,9 +121,15 @@ pub enum Commands {
     #[command(visible_alias = "init", visible_alias = "create")]
     New(NewArgs),
 
+    /// Download Pumpkin server builds and list available versions
+    Server(ServerArgs),
+
     /// Install ppm into your user/system PATH (~/.local/bin)
     #[command(visible_alias = "setup")]
     SelfInstall(SelfInstallArgs),
+
+    /// Update ppm itself to the latest release published on GitHub
+    SelfUpdate(SelfUpdateArgs),
 
     /// Print the shell completion script for the given shell to stdout
     Completions(CompletionsArgs),
@@ -242,6 +250,78 @@ pub struct NewArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct ServerArgs {
+    #[command(subcommand)]
+    pub command: ServerCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ServerCommand {
+    /// Download a Pumpkin server binary (latest stable build for this platform by default)
+    #[command(visible_alias = "get")]
+    Download(ServerDownloadArgs),
+
+    /// List available Pumpkin versions, newest first
+    #[command(visible_alias = "ls")]
+    Versions(ServerVersionsArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ServerDownloadArgs {
+    /// Version to download: latest, nightly, canary, an exact tag or a version prefix (e.g. 0.2.0)
+    #[arg(short = 'v', long = "version", default_value = "latest")]
+    pub version: String,
+
+    /// Target operating system (defaults to the current one)
+    #[arg(long, value_enum)]
+    pub os: Option<TargetOs>,
+
+    /// Target CPU architecture (defaults to the current one)
+    #[arg(long, value_enum)]
+    pub arch: Option<TargetArch>,
+
+    /// Download the statically linked musl build (Linux only, auto-detected on Alpine unless --os is given)
+    #[arg(long)]
+    pub musl: bool,
+
+    /// Output file or directory (defaults to ./pumpkin)
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+
+    /// Overwrite the output file without asking
+    #[arg(short, long)]
+    pub force: bool,
+}
+
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("channel").args(["stable", "canary", "nightly"]))]
+pub struct ServerVersionsArgs {
+    /// Only show stable releases
+    #[arg(long)]
+    pub stable: bool,
+
+    /// Only show canary builds (built from every commit on master)
+    #[arg(long)]
+    pub canary: bool,
+
+    /// Only show nightly builds (optimized daily build)
+    #[arg(long)]
+    pub nightly: bool,
+
+    /// Page number (starting at 1)
+    #[arg(short, long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+    pub page: u32,
+
+    /// Number of versions per page
+    #[arg(short, long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..))]
+    pub limit: u32,
+
+    /// Output versions as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
 pub struct SelfInstallArgs {
     /// Custom target directory (defaults to ~/.local/bin)
     #[arg(short, long)]
@@ -250,6 +330,25 @@ pub struct SelfInstallArgs {
     /// Force overwrite existing binary if already present
     #[arg(short, long)]
     pub force: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SelfUpdateArgs {
+    /// Update to the latest nightly build instead of the latest stable release
+    #[arg(long)]
+    pub nightly: bool,
+
+    /// Only check whether a newer version is available
+    #[arg(short = 'c', long = "check", conflicts_with = "force")]
+    pub check: bool,
+
+    /// Reinstall the latest build even if already up to date
+    #[arg(short, long)]
+    pub force: bool,
+
+    /// Replace ppm even if it was installed by a package manager (pacman, apt, Homebrew, ...)
+    #[arg(long, alias = "break-system-packages")]
+    pub break_system_package: bool,
 }
 
 #[derive(Args, Debug)]

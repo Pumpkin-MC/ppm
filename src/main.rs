@@ -6,9 +6,12 @@
 // (at your option) any later version.
 
 mod cli;
+mod install_source;
 mod installer;
 mod market;
 mod self_install;
+mod self_update;
+mod server;
 mod template;
 mod ui;
 
@@ -19,7 +22,7 @@ use clap::Parser;
 use colored::Colorize;
 use inquire::Confirm;
 
-use cli::{Cli, Commands};
+use cli::{Cli, Commands, ServerCommand};
 use market::{ListPluginsParams, MarketClient};
 use template::{PluginLanguage, WizardConfig};
 
@@ -627,8 +630,67 @@ async fn run(cli: Cli) -> Result<()> {
             println!();
         }
 
+        Commands::Server(args) => match args.command {
+            ServerCommand::Download(args) => {
+                let dest = server::download(server::DownloadOptions {
+                    version: args.version,
+                    os: args.os,
+                    arch: args.arch,
+                    musl: args.musl,
+                    output: args.output,
+                    force: args.force,
+                })
+                .await?;
+
+                let run = if dest.is_relative() && !dest.starts_with(".") && !dest.starts_with("..")
+                {
+                    std::path::Path::new(".").join(&dest)
+                } else {
+                    dest
+                };
+                println!(
+                    "  Start your server with: {}",
+                    run.display().to_string().cyan()
+                );
+            }
+
+            ServerCommand::Versions(args) => {
+                let channel = if args.stable {
+                    Some(server::Channel::Stable)
+                } else if args.canary {
+                    Some(server::Channel::Canary)
+                } else if args.nightly {
+                    Some(server::Channel::Nightly)
+                } else {
+                    None
+                };
+
+                let all = server::versions(channel).await?;
+                let total = all.len();
+                let (page_num, limit) = (args.page as usize, args.limit as usize);
+                let start = (page_num - 1).saturating_mul(limit);
+                let page: Vec<_> = all.into_iter().skip(start).take(limit).collect();
+
+                if args.json {
+                    println!("{}", serde_json::to_string_pretty(&page)?);
+                } else {
+                    ui::print_server_versions_table(&page, page_num, limit, total);
+                }
+            }
+        },
+
         Commands::SelfInstall(args) => {
             self_install::install_self(args.dir.as_deref(), args.force)?;
+        }
+
+        Commands::SelfUpdate(args) => {
+            let channel = if args.nightly {
+                self_update::Channel::Nightly
+            } else {
+                self_update::Channel::Stable
+            };
+            self_update::self_update(channel, args.check, args.force, args.break_system_package)
+                .await?;
         }
 
         Commands::Completions(args) => {
