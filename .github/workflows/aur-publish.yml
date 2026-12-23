@@ -7,6 +7,20 @@ on:
         description: Build and validate the package without pushing to the AUR
         type: boolean
         default: false
+      tag:
+        description: Release tag to package (nightly, or a version tag such as 0.1.2)
+        type: string
+        default: nightly
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and validate the package without pushing to the AUR
+        type: boolean
+        default: false
+      tag:
+        description: Release tag to package (nightly, or a version tag such as 0.1.2)
+        type: string
+        default: nightly
 
 permissions:
   contents: read
@@ -18,7 +32,7 @@ concurrency:
 env:
   AUR_KNOWN_HOST: aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
   AUR_PACKAGE: ${{ vars.AUR_PACKAGE || 'ppm-bin' }}
-  RELEASE_TAG: nightly
+  RELEASE_TAG: ${{ inputs.tag || 'nightly' }}
 
 jobs:
   check:
@@ -59,17 +73,31 @@ jobs:
 
       - name: Resolve release version
         id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || 'nightly' }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git fetch --force --tags origin
           COMMIT=$(git rev-parse "$RELEASE_TAG^{commit}")
           BASE=$(git show "$COMMIT:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
-          COUNT=$(git rev-list --count "$COMMIT")
           SHORT=$(git rev-parse --short=7 "$COMMIT")
-          PKGVER="${BASE//-/_}.r${COUNT}.g${SHORT}"
+          if [ "$RELEASE_TAG" = "nightly" ]; then
+            COUNT=$(git rev-list --count "$COMMIT")
+            PKGVER="${BASE//-/_}.r${COUNT}.g${SHORT}"
+            PKGDESC="Pumpkin Minecraft plugin manager (nightly) - https://github.com/$GITHUB_REPOSITORY"
+          else
+            VERSION="${RELEASE_TAG#v}"
+            if [ "$BASE" != "$VERSION" ]; then
+              echo "::error::Tag $RELEASE_TAG does not match Cargo.toml version $BASE"
+              exit 1
+            fi
+            PKGVER="$VERSION"
+            PKGDESC="Pumpkin Minecraft plugin manager - https://github.com/$GITHUB_REPOSITORY"
+          fi
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
-          echo "Publishing $AUR_PACKAGE $PKGVER from $COMMIT"
+          echo "pkgdesc=$PKGDESC" >> "$GITHUB_OUTPUT"
+          echo "Publishing $AUR_PACKAGE $PKGVER from $COMMIT ($RELEASE_TAG)"
 
       - name: Download release assets
         env:
@@ -85,6 +113,7 @@ jobs:
         env:
           COMMIT: ${{ steps.version.outputs.commit }}
           PKGVER: ${{ steps.version.outputs.pkgver }}
+          PKGDESC: ${{ steps.version.outputs.pkgdesc }}
           MAINTAINER: ${{ vars.AUR_MAINTAINER || 'Alexander Medvedev <lilalexmed@proton.me>' }}
         run: |
           mkdir -p pkg
@@ -92,6 +121,7 @@ jobs:
             -e "s|@MAINTAINER@|$MAINTAINER|" \
             -e "s|@PKGNAME@|$AUR_PACKAGE|" \
             -e "s|@PKGVER@|$PKGVER|" \
+            -e "s|@PKGDESC@|$PKGDESC|" \
             -e "s|@REPO@|$GITHUB_REPOSITORY|g" \
             -e "s|@COMMIT@|$COMMIT|" \
             -e "s|@TAG@|$RELEASE_TAG|g" \

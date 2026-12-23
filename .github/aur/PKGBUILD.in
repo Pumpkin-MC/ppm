@@ -6,7 +6,7 @@
 pkgname=@PKGNAME@
 pkgver=@PKGVER@
 pkgrel=1
-pkgdesc="Pumpkin Minecraft plugin manager (nightly) - https://github.com/@REPO@"
+pkgdesc="@PKGDESC@"
 arch=('x86_64' 'aarch64')
 url="https://github.com/@REPO@"
 license=('GPL-3.0-or-later')
