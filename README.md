@@ -14,18 +14,18 @@ It allows server administrators and developers to effortlessly search and downlo
 
 ### From Source
 
-Ensure you have Rust and Cargo installed (edition 2024 compatible, Rust 1.85+):
+Building from source requires Rust 1.88 or later and Cargo.
 
 ```bash
 git clone https://github.com/Pumpkin-MC/ppm.git
 cd ppm
-cargo install --path .
+cargo install --locked --path .
 ```
 
-Or build the release binary manually:
+You can also build the release binary without installing it.
 
 ```bash
-cargo build --release
+cargo build --locked --release
 # Binary available at target/release/ppm
 ```
 
