@@ -72,7 +72,7 @@ jobs:
           key: ${{ matrix.asset }}
       - name: Build release
         shell: bash
-        run: cargo build --verbose --release ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: cargo build --locked --verbose --release ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
       - name: Prepare artifact
         shell: bash
         run: |

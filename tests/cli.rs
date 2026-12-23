@@ -169,7 +169,13 @@ fn parse_errors_keep_subcommand_usage_and_validation_cause() {
 fn suggestions_preserve_the_recovery_syntax() {
     let typo = run(ppm().arg("searc"), 2);
     assert!(typo.contains("无法识别的子命令 'searc'"));
-    assert!(typo.contains("提示：你是不是想输入 'search'"));
+    // Clap can also suggest `server` for this typo.
+    assert!(
+        typo.lines().any(|line| {
+            line.trim_start().starts_with("提示：你是不是想输入 ") && line.contains("'search'")
+        }),
+        "{typo}"
+    );
     let flag = run(ppm().arg("--local"), 2);
     assert!(flag.contains("提示：你是不是想输入 '--locale'"));
     let value = run(ppm().args(["search", "--bogus"]), 2);

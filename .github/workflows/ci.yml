@@ -32,7 +32,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Run clippy checks
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --locked -- -D warnings
 
   test:
     name: Test & Build (${{ matrix.os }})
@@ -49,10 +49,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run tests
-        run: cargo test --verbose
+        run: cargo test --locked --verbose
 
       - name: Build release binary
-        run: cargo build --release --verbose
+        run: cargo build --locked --release --verbose
 
       - name: Verify CLI executable
         shell: bash
