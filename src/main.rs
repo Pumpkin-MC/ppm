@@ -38,7 +38,9 @@ async fn main() {
 
 async fn run(cli: Cli) -> Result<()> {
     // Attempt automatic self-install to user PATH on first run (like cargo/rustup)
-    let _ = self_install::ensure_installed_in_path();
+    if !matches!(cli.command, Commands::Completions(_)) {
+        let _ = self_install::ensure_installed_in_path();
+    }
 
     let plugins_dir = cli.resolved_plugins_dir();
     let client = MarketClient::new(cli.market_url);
@@ -689,6 +691,10 @@ async fn run(cli: Cli) -> Result<()> {
             };
             self_update::self_update(channel, args.check, args.force, args.break_system_package)
                 .await?;
+        }
+
+        Commands::Completions(args) => {
+            print!("{}", self_install::generate_completion_string(args.shell));
         }
     }
 

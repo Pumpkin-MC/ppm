@@ -130,6 +130,9 @@ pub enum Commands {
 
     /// Update ppm itself to the latest release published on GitHub
     SelfUpdate(SelfUpdateArgs),
+
+    /// Print the shell completion script for the given shell to stdout
+    Completions(CompletionsArgs),
 }
 
 #[derive(Args, Debug)]
@@ -346,6 +349,12 @@ pub struct SelfUpdateArgs {
     /// Replace ppm even if it was installed by a package manager (pacman, apt, Homebrew, ...)
     #[arg(long, alias = "break-system-packages")]
     pub break_system_package: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct CompletionsArgs {
+    /// Target shell
+    pub shell: clap_complete::Shell,
 }
 
 #[cfg(test)]
