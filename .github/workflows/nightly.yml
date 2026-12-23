@@ -84,7 +84,7 @@ jobs:
           DIR="target/release"
           if [ -n "${{ matrix.target }}" ]; then DIR="target/${{ matrix.target }}/release"; fi
           if [ "${{ runner.os }}" = "macOS" ]; then
-            lipo -verify_arch arm64 "$DIR/ppm"
+            lipo "$DIR/ppm" -verify_arch arm64
           fi
           cp "$DIR/ppm$EXT" "dist/${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
