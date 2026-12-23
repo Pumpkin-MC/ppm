@@ -77,6 +77,69 @@ fn help_localizes_descriptions_headings_and_flags() {
 }
 
 #[test]
+fn server_and_completions_use_localized_help_at_every_level() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("zh_CN.json"),
+        r#"{
+            "cli.cmd.server": "管理服务端",
+            "cli.server.download": "下载服务端",
+            "cli.server.versions": "查看服务端版本",
+            "cli.server.download.version": "指定下载版本",
+            "cli.server.versions.stable": "只列出稳定版",
+            "cli.cmd.completions": "生成补全脚本",
+            "cli.completions.shell": "指定目标终端"
+        }"#,
+    )
+    .unwrap();
+    let help = |args: &[&str]| run(ppm().env("PPM_LOCALES_DIR", dir.path()).args(args), 0);
+    let root = help(&["--help"]);
+    assert!(root.contains("管理服务端") && root.contains("生成补全脚本"));
+    let server = help(&["server", "--help"]);
+    assert!(server.contains("下载服务端") && server.contains("查看服务端版本"));
+    for (subcommand, label) in [("download", "指定下载版本"), ("versions", "只列出稳定版")]
+    {
+        let nested = help(&["server", subcommand, "--help"]);
+        assert_eq!(nested, help(&["help", "server", subcommand]));
+        assert!(nested.contains(label), "{nested}");
+        assert!(nested.contains("打印帮助信息（使用 '-h' 查看简要内容）"));
+    }
+    let completions = help(&["completions", "--help"]);
+    assert!(completions.contains("指定目标终端") && completions.contains("[可选值："));
+}
+
+#[test]
+fn completions_emit_only_the_shell_script() {
+    let script = run(ppm().args(["completions", "zsh"]), 0);
+    assert!(script.starts_with("#compdef ppm\n"));
+    assert!(script.contains("ppm server download"));
+    assert!(script.contains("仅显示稳定版"));
+    assert!(script.contains("打印本消息或给定子命令的帮助信息"));
+    assert!(!script.contains("Print this message or the help"));
+    assert!(!script.contains('\0'));
+}
+
+#[test]
+fn server_versions_localizes_pagination_errors() {
+    let error = run(ppm().args(["server", "ls", "--limit", "0"]), 2);
+    assert!(error.contains("--limit") && error.contains("请输入 1 到 4294967295 之间的整数"));
+}
+
+#[test]
+fn server_rejects_musl_on_windows_before_downloading() {
+    let error = run(
+        ppm().args([
+            "server", "download", "--os", "windows", "--arch", "x64", "--musl",
+        ]),
+        1,
+    );
+    assert!(
+        error.contains("'--musl' 仅适用于 Linux 构建版本。"),
+        "{error}"
+    );
+}
+
+#[test]
 fn locale_overrides_are_applied_before_help_is_rendered() {
     let english = run(ppm().env("PPM_LOCALE", "en_US").arg("--help"), 0);
     assert!(english.contains("Usage: ppm"));

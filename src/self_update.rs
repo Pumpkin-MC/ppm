@@ -233,6 +233,7 @@ async fn download_and_replace(
     {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
+
         fs::set_permissions(temp_path, fs::Permissions::from_mode(0o755))
             .with_context(|| tr!("self_update.chmod_failed"))?;
     }

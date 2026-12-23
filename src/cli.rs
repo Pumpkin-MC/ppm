@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, Args, Command, CommandFactory, FromArgMatches, Parser, Subcommand};
 
+use crate::server::{TargetArch, TargetOs};
 use crate::tr;
 
 mod i18n_output;
@@ -105,6 +106,12 @@ where
 
 /// Clap injects its own flags after derive, so supply translated replacements.
 pub fn localized_command() -> Command {
+    fn with_help(command: Command, help: &Arg) -> Command {
+        command
+            .mut_subcommands(|sub| with_help(sub, help))
+            .arg(help.clone())
+    }
+
     let help = Arg::new("help")
         .short('h')
         .long("help")
@@ -117,11 +124,8 @@ pub fn localized_command() -> Command {
         .action(ArgAction::Version)
         .help(tr!("cli.arg.version"));
 
-    Cli::command()
-        .disable_help_flag(true)
+    with_help(Cli::command().disable_help_flag(true), &help)
         .disable_version_flag(true)
-        .mut_subcommands(|sub| sub.arg(help.clone()))
-        .arg(help)
         .arg(version)
 }
 
@@ -236,11 +240,17 @@ pub enum Commands {
     #[command(visible_alias = "init", visible_alias = "create", about = tr!("cli.cmd.new"))]
     New(NewArgs),
 
+    #[command(about = tr!("cli.cmd.server"))]
+    Server(ServerArgs),
+
     #[command(visible_alias = "setup", about = tr!("cli.cmd.self_install"))]
     SelfInstall(SelfInstallArgs),
 
     #[command(about = tr!("cli.cmd.self_update"))]
     SelfUpdate(SelfUpdateArgs),
+
+    #[command(about = tr!("cli.cmd.completions"))]
+    Completions(CompletionsArgs),
 }
 
 #[derive(Args, Debug)]
@@ -337,6 +347,81 @@ pub struct NewArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct ServerArgs {
+    #[command(subcommand)]
+    pub command: ServerCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ServerCommand {
+    #[command(visible_alias = "get", about = tr!("cli.server.download"))]
+    Download(ServerDownloadArgs),
+
+    #[command(visible_alias = "ls", about = tr!("cli.server.versions"))]
+    Versions(ServerVersionsArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ServerDownloadArgs {
+    #[arg(
+        short = 'v',
+        long = "version",
+        default_value = "latest",
+        help = tr!("cli.server.download.version")
+    )]
+    pub version: String,
+
+    #[arg(long, value_enum, help = tr!("cli.server.download.os"))]
+    pub os: Option<TargetOs>,
+
+    #[arg(long, value_enum, help = tr!("cli.server.download.arch"))]
+    pub arch: Option<TargetArch>,
+
+    #[arg(long, help = tr!("cli.server.download.musl"))]
+    pub musl: bool,
+
+    #[arg(short, long, help = tr!("cli.server.download.output"))]
+    pub output: Option<PathBuf>,
+
+    #[arg(short, long, help = tr!("cli.server.download.force"))]
+    pub force: bool,
+}
+
+#[derive(Args, Debug)]
+#[command(group = clap::ArgGroup::new("channel").args(["stable", "canary", "nightly"]))]
+pub struct ServerVersionsArgs {
+    #[arg(long, help = tr!("cli.server.versions.stable"))]
+    pub stable: bool,
+
+    #[arg(long, help = tr!("cli.server.versions.canary"))]
+    pub canary: bool,
+
+    #[arg(long, help = tr!("cli.server.versions.nightly"))]
+    pub nightly: bool,
+
+    #[arg(
+        short,
+        long,
+        default_value_t = 1,
+        value_parser = i18n_output::positive_u32,
+        help = tr!("cli.server.versions.page")
+    )]
+    pub page: u32,
+
+    #[arg(
+        short,
+        long,
+        default_value_t = 10,
+        value_parser = i18n_output::positive_u32,
+        help = tr!("cli.server.versions.limit")
+    )]
+    pub limit: u32,
+
+    #[arg(long, help = tr!("cli.server.versions.json"))]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
 pub struct SelfInstallArgs {
     #[arg(short, long, help = tr!("cli.self_install.dir"))]
     pub dir: Option<PathBuf>,
@@ -367,6 +452,12 @@ pub struct SelfUpdateArgs {
         help = tr!("cli.self_update.break_system_package")
     )]
     pub break_system_package: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct CompletionsArgs {
+    #[arg(help = tr!("cli.completions.shell"))]
+    pub shell: clap_complete::Shell,
 }
 
 #[cfg(test)]

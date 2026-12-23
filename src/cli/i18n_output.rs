@@ -1,11 +1,20 @@
 use std::error::Error as StdError;
 use std::fmt::{Display, Write as _};
+use std::num::NonZeroU32;
 
 use clap::Command;
 use clap::builder::{Resettable, StyledStr, Styles};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 
 use crate::tr;
+
+/// Keep pagination errors localizable without matching clap's English range messages.
+pub(super) fn positive_u32(value: &str) -> Result<u32, String> {
+    value
+        .parse::<NonZeroU32>()
+        .map(NonZeroU32::get)
+        .map_err(|_| tr!("clap.err.positive_integer", max = u32::MAX))
+}
 
 // Clap combines descriptions and generated labels on the same line. NUL is
 // forbidden in catalogs and argv, so it can delimit descriptions during rendering.
@@ -564,7 +573,16 @@ fn help_flag(cmd: &Command) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Translations;
+    use super::{Translations, positive_u32};
+
+    #[test]
+    fn pagination_accepts_only_positive_u32_values() {
+        assert_eq!(positive_u32("1"), Ok(1));
+        assert_eq!(positive_u32("4294967295"), Ok(u32::MAX));
+        for invalid in ["0", "-1", "4294967296", "abc"] {
+            assert!(positive_u32(invalid).is_err());
+        }
+    }
 
     #[test]
     fn test_headings_are_only_rewritten_at_line_start() {

@@ -11,6 +11,7 @@ use comfy_table::{Cell, CellAlignment, Color, ContentArrangement, Table};
 
 use crate::installer::InstalledPlugin;
 use crate::market::ExternalPluginMetadata;
+use crate::server::{Channel, ServerVersion};
 use crate::tr;
 
 /// Prints the stylized Pumpkin Package Manager banner.
@@ -290,4 +291,90 @@ pub fn warn(msg: impl std::fmt::Display) {
 
 pub fn error(msg: impl std::fmt::Display) {
     eprintln!("{} {}", "✖".bright_red().bold(), msg);
+}
+
+/// Print one page of Pumpkin server versions. `page` starts at 1 and `total` is the size of the
+/// full list.
+pub fn print_server_versions_table(
+    versions: &[ServerVersion],
+    page: usize,
+    limit: usize,
+    total: usize,
+) {
+    let pages = total.div_ceil(limit);
+    if versions.is_empty() {
+        if total == 0 {
+            println!("{}", tr!("ui.server.empty").yellow());
+        } else {
+            println!(
+                "{} {}",
+                tr!(
+                    "ui.server.empty_page",
+                    page = page,
+                    total = total,
+                    pages = pages,
+                    limit = limit
+                )
+                .yellow(),
+                tr!(
+                    "ui.server.page_hint",
+                    page_arg = format!("--page {pages}").cyan(),
+                    limit_arg = "--limit".cyan()
+                )
+            );
+        }
+        return;
+    }
+
+    let mut table = Table::new();
+    table
+        .load_style(presets::UTF8_FULL.with_rounded_corners())
+        .set_content_arrangement(ContentArrangement::Dynamic)
+        .set_header(vec![
+            Cell::new(tr!("ui.table.version")).fg(Color::Yellow),
+            Cell::new(tr!("ui.server.channel")).fg(Color::Green),
+            Cell::new(tr!("ui.server.built")).fg(Color::Cyan),
+            Cell::new(tr!("ui.server.commit")).fg(Color::DarkGrey),
+        ]);
+
+    for v in versions {
+        let channel = match v.channel {
+            Channel::Stable if v.latest => Cell::new(v.channel_label()).fg(Color::Green),
+            Channel::Stable => Cell::new(v.channel_label()).fg(Color::DarkGreen),
+            _ => Cell::new(v.channel_label()).fg(Color::Magenta),
+        };
+
+        table.add_row(vec![
+            Cell::new(&v.tag).fg(Color::White),
+            channel,
+            Cell::new(v.built_at_display()).fg(Color::Cyan),
+            Cell::new(v.commit.as_deref().unwrap_or("-")).fg(Color::DarkGrey),
+        ]);
+    }
+
+    println!("{table}");
+    let first = (page - 1) * limit + 1;
+    let last = first + versions.len() - 1;
+    let mut footer = tr!(
+        "ui.server.showing",
+        first = first,
+        last = last,
+        total = total,
+        page = page,
+        pages = pages
+    );
+    if page < pages {
+        footer.push_str(" | ");
+        footer.push_str(&tr!(
+            "ui.server.next_page",
+            cmd = format!("--page {}", page + 1).cyan()
+        ));
+    }
+    println!(
+        "{footer} | {}",
+        tr!(
+            "ui.server.download",
+            cmd = "ppm server download -v <VERSION>".cyan()
+        )
+    );
 }

@@ -12,6 +12,14 @@ It allows server administrators and developers to effortlessly search and downlo
 
 ## Installation
 
+### Arch Linux (AUR)
+
+Prebuilt nightly binaries are published to the AUR as [`ppm-bin`](https://aur.archlinux.org/packages/ppm-bin):
+
+```bash
+paru -S ppm-bin   # or: yay -S ppm-bin
+```
+
 ### From Source
 
 Ensure you have Rust and Cargo installed (edition 2024 compatible, Rust 1.85+):
@@ -214,7 +222,44 @@ ppm new my-plugin --lang zig -y
 ppm new my-plugin --lang ts -y
 ```
 
-### 6. Automatic Shell Completions
+### 6. Downloading the Pumpkin Server (`ppm server`)
+
+Download a Pumpkin server binary from the official GitHub releases. By default `ppm` picks the latest stable build for the current OS and architecture and saves it as `./pumpkin`:
+
+```bash
+# Latest stable build for this machine
+ppm server download
+
+# Latest nightly (optimized daily build) or canary (built from every commit on master)
+ppm server download -v nightly
+ppm server download -v canary
+
+# A specific version (exact tag or prefix, the newest match wins)
+ppm server download -v 0.2.0
+ppm server download -v 0.2.0+26.3-26.51
+
+# Another platform (os: linux, macos, windows, android / arch: x64, arm64)
+ppm server download --os windows --arch arm64
+ppm server download --os linux --arch x64 --musl
+
+# Custom output file or directory, overwrite without asking
+ppm server download -o /srv/pumpkin/ -f
+```
+
+Every download is verified against the SHA-256 checksum reported by GitHub. Set `GITHUB_TOKEN` if you hit the GitHub API rate limit.
+
+List the available versions (10 per page, newest first):
+
+```bash
+ppm server versions
+ppm server versions --stable
+ppm server versions --canary
+ppm server versions --nightly
+ppm server versions --page 2
+ppm server versions --limit 20 --json
+```
+
+### 7. Automatic Shell Completions
 
 Shell completions for **Bash**, **Zsh**, and **Fish** are **automatically installed and configured by default** whenever `ppm` runs or when you run `ppm self-install`. No manual commands or completion flags are required!
 
@@ -232,13 +277,15 @@ Completions are automatically placed into:
 | `PUMPKIN_MARKET_URL` | `--market-url <URL>` | `https://market.pumpkinmc.org` | Pumpkin Marketplace API base URL |
 | `PUMPKIN_PLUGINS_DIR` | `--plugins-dir <DIR>` | Auto-detected | Directory where plugins are installed (auto-resolves server root vs plugins dir) |
 | `PPM_TOKEN` | `--token <TOKEN>` | `None` | Authentication token for private/paid plugins |
-| `GITHUB_TOKEN` | - | `None` | Optional GitHub token used by `ppm self-update` to raise the API rate limit |
+| `GITHUB_TOKEN` | - | `None` | Optional GitHub token used by `ppm self-update` and `ppm server` to raise the API rate limit |
 | `PPM_LOCALE` / `PPM_LANG` | `--locale <LOCALE>` | Auto-detected | Display language, including help and argument errors |
 | `PPM_LOCALES_DIR` | - | Unset | Trusted directory of additional or customized JSON translations |
 
 ### Internationalization (i18n)
 
 Use `ppm --locale zh_TW --help` to change the language for one invocation. The help text lists all available locales. Hyphens, underscores, case, and POSIX encodings are accepted, so `zh-CN` and `zh_CN.UTF-8` select the same catalog.
+
+The locale also applies to nested help (`ppm --locale zh_CN server download --help`) and completion descriptions (`ppm --locale zh_TW completions fish`). The `completions` command writes the script to standard output without installing it. JSON keys and channel values from `ppm server versions --json` stay the same across locales.
 
 ppm tries `--locale`, `PPM_LOCALE`, `PPM_LANG`, the colon-separated `LANGUAGE` list, `LC_ALL`, `LC_MESSAGES`, `LANG`, and the native OS preferences in order. If the effective POSIX locale is `C` or `POSIX`, only the explicit ppm overrides take precedence over English. The fallback language is `en_US`.
 
