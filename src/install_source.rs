@@ -8,6 +8,8 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+use crate::tr;
+
 /// External package manager that owns the ppm executable and is responsible for updating it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExternalManager {
@@ -37,17 +39,23 @@ impl ExternalManager {
     /// Human readable name, e.g. "pacman (package `ppm-bin`)".
     pub fn describe(&self) -> String {
         match (&self.name, &self.package) {
-            (Some(name), Some(package)) => format!("{name} (package `{package}`)"),
+            (Some(name), Some(package)) => {
+                tr!(
+                    "self_update.manager_package",
+                    manager = name,
+                    package = package
+                )
+            }
             (Some(name), None) => name.clone(),
-            (None, _) => "a system package manager".to_string(),
+            (None, _) => tr!("self_update.system_manager"),
         }
     }
 
     /// Sentence telling the user how to update ppm through the manager.
     pub fn update_hint(&self) -> String {
         match &self.update_command {
-            Some(command) => format!("Update it with `{command}` instead."),
-            None => "Update it through your package manager instead.".to_string(),
+            Some(command) => tr!("self_update.update_command", command = command),
+            None => tr!("self_update.update_via_manager"),
         }
     }
 }
@@ -268,17 +276,16 @@ mod tests {
     fn describes_manager() {
         let pacman = ExternalManager::new("pacman", Some("sudo pacman -Syu"))
             .with_package("ppm-bin".to_string());
-        assert_eq!(pacman.describe(), "pacman (package `ppm-bin`)");
-        assert_eq!(
-            pacman.update_hint(),
-            "Update it with `sudo pacman -Syu` instead."
-        );
+        let description = pacman.describe();
+        assert!(description.contains("pacman"));
+        assert!(description.contains("ppm-bin"));
+        assert!(pacman.update_hint().contains("sudo pacman -Syu"));
 
         let unknown = ExternalManager {
             name: None,
             package: None,
             update_command: None,
         };
-        assert_eq!(unknown.describe(), "a system package manager");
+        assert_eq!(unknown.describe(), tr!("self_update.system_manager"));
     }
 }

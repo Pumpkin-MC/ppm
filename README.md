@@ -277,7 +277,40 @@ Completions are automatically placed into:
 | `PUMPKIN_MARKET_URL` | `--market-url <URL>` | `https://market.pumpkinmc.org` | Pumpkin Marketplace API base URL |
 | `PUMPKIN_PLUGINS_DIR` | `--plugins-dir <DIR>` | Auto-detected | Directory where plugins are installed (auto-resolves server root vs plugins dir) |
 | `PPM_TOKEN` | `--token <TOKEN>` | `None` | Authentication token for private/paid plugins |
-| `GITHUB_TOKEN` | - | `None` | Optional GitHub token used by `ppm self-update` to raise the API rate limit |
+| `GITHUB_TOKEN` | - | `None` | Optional GitHub token used by `ppm self-update` and `ppm server` to raise the API rate limit |
+| `PPM_LOCALE` / `PPM_LANG` | `--locale <LOCALE>` | Auto-detected | Display language, including help and argument errors |
+| `PPM_LOCALES_DIR` | - | Unset | Trusted directory of additional or customized JSON translations |
+
+### Internationalization (i18n)
+
+Use `ppm --locale zh_TW --help` to change the language for one invocation. The help text lists all available locales. Hyphens, underscores, case, and POSIX encodings are accepted, so `zh-CN` and `zh_CN.UTF-8` select the same catalog.
+
+The locale also applies to nested help (`ppm --locale zh_CN server download --help`) and completion descriptions (`ppm --locale zh_TW completions fish`). The `completions` command writes the script to standard output without installing it. JSON keys and channel values from `ppm server versions --json` stay the same across locales.
+
+ppm tries `--locale`, `PPM_LOCALE`, `PPM_LANG`, the colon-separated `LANGUAGE` list, `LC_ALL`, `LC_MESSAGES`, `LANG`, and the native OS preferences in order. If the effective POSIX locale is `C` or `POSIX`, only the explicit ppm overrides take precedence over English. The fallback language is `en_US`.
+
+#### Add or override translations without rebuilding
+
+Point `PPM_LOCALES_DIR` at a directory you trust. For example, save the following as `my-locales/fr_FR.json`.
+
+```json
+{
+    "cli.long_about": "Gestionnaire de plugins pour Pumpkin",
+    "cli.arg.locale": "Langues disponibles : {locales}"
+}
+```
+
+```sh
+PPM_LOCALES_DIR="$PWD/my-locales" ppm --locale fr-FR --help
+```
+
+ppm reads the selected file once per invocation. A partial file inherits missing messages from the closest bundled locale, or English for a new language. To change a single built-in translation, use the same file name, such as `zh_CN.json`. Without `PPM_LOCALES_DIR`, ppm uses only the catalogs inside the executable.
+
+Use a language code with an optional script and region, such as `ja`, `pt_BR`, or `sr_Latn_RS`. Keep files within 1 MiB. Use keys from [en_US.json](locales/en_US.json) and preserve named placeholders such as `{name}`. Write `{{` and `}}` for literal braces. Invalid JSON, duplicate or unknown keys, empty messages, and invalid placeholders cause ppm to ignore the file and print a diagnostic to stderr. Avoid two names for the same locale, such as `fr_FR.json` and `fr-FR.json`.
+
+#### Bundle translations in the executable
+
+Copy [locales/en_US.json](locales/en_US.json) to `locales/<locale>.json`, translate every value, and run `cargo build --locked`. The build discovers all catalogs, checks that keys and placeholders match the English catalog, and embeds the messages. Adding a language requires no Rust changes.
 
 ---
 

@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::installer::download_progress_bar;
+use crate::tr;
 use crate::ui;
 
 const REPO: &str = "Pumpkin-MC/Pumpkin";
@@ -60,12 +61,12 @@ pub enum Channel {
 }
 
 impl Channel {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Channel::Stable => "Stable",
-            Channel::Nightly => "Nightly",
-            Channel::Canary => "Canary",
-            Channel::Prerelease => "Pre-release",
+            Channel::Stable => tr!("server.channel.stable"),
+            Channel::Nightly => tr!("server.channel.nightly"),
+            Channel::Canary => tr!("server.channel.canary"),
+            Channel::Prerelease => tr!("server.channel.prerelease"),
         }
     }
 }
@@ -153,7 +154,7 @@ pub async fn download(options: DownloadOptions) -> Result<PathBuf> {
         None => host_arch()?,
     };
     if options.musl && os != TargetOs::Linux {
-        bail!("'--musl' is only available for Linux builds.");
+        bail!(tr!("server.musl_linux_only"));
     }
     let musl = options.musl || (os == TargetOs::Linux && options.os.is_none() && host_is_musl());
 
@@ -172,10 +173,11 @@ pub async fn download(options: DownloadOptions) -> Result<PathBuf> {
                 .map(|a| a.name.as_str())
                 .filter(|name| name.starts_with("pumpkin-"))
                 .collect();
-            format!(
-                "Pumpkin {} has no build for this platform ('{wanted}').\n  Available builds: {}",
-                release.tag_name,
-                available.join(", ")
+            tr!(
+                "server.asset_missing",
+                tag = release.tag_name,
+                asset = wanted,
+                available = available.join(", ")
             )
         })?;
 
@@ -196,31 +198,26 @@ pub async fn download(options: DownloadOptions) -> Result<PathBuf> {
 
     if dest.exists() && !options.force {
         let overwrite = std::io::stdin().is_terminal()
-            && Confirm::new(&format!(
-                "'{}' already exists. Overwrite it?",
-                dest.display()
-            ))
-            .with_default(false)
-            .prompt()?;
+            && Confirm::new(&tr!("server.confirm_overwrite", path = dest.display()))
+                .with_default(false)
+                .prompt()
+                .with_context(|| tr!("wizard.prompt_failed"))?;
         if !overwrite {
-            bail!(
-                "Target file '{}' already exists. Use '--force' / '-f' to overwrite.",
-                dest.display()
-            );
+            bail!(tr!("installer.file_exists", path = dest.display()));
         }
     }
 
-    ui::info(format!(
-        "Downloading Pumpkin {} ({})...",
-        release.tag_name.bright_green(),
-        asset.name.cyan()
+    ui::info(tr!(
+        "server.downloading",
+        tag = release.tag_name.bright_green(),
+        asset = asset.name.cyan()
     ));
     download_asset(&http, asset, &dest, os != TargetOs::Windows).await?;
 
-    ui::success(format!(
-        "Downloaded Pumpkin {} to {}",
-        release.tag_name.bright_green().bold(),
-        dest.display().to_string().cyan()
+    ui::success(tr!(
+        "server.downloaded",
+        tag = release.tag_name.bright_green().bold(),
+        path = dest.display().to_string().cyan()
     ));
 
     Ok(dest)
@@ -251,10 +248,11 @@ pub async fn versions(channel: Option<Channel>) -> Result<Vec<ServerVersion>> {
 
 impl ServerVersion {
     pub fn channel_label(&self) -> String {
+        let channel = self.channel.label();
         if self.latest {
-            format!("{} (latest)", self.channel.label())
+            tr!("server.channel.latest", channel = channel)
         } else {
-            self.channel.label().to_string()
+            channel
         }
     }
 
@@ -278,24 +276,19 @@ async fn download_asset(
         .digest
         .as_deref()
         .and_then(|d| d.strip_prefix("sha256:"))
-        .with_context(|| {
-            format!(
-                "GitHub did not report a SHA-256 checksum for '{}', refusing to download an unverified binary",
-                asset.name
-            )
-        })?;
+        .with_context(|| tr!("server.checksum_missing", asset = asset.name))?;
 
     let resp = http
         .get(&asset.browser_download_url)
         .send()
         .await
-        .context("Failed to connect to GitHub")?;
+        .with_context(|| tr!("self_update.connect_failed"))?;
     if !resp.status().is_success() {
-        bail!(
-            "Failed to download '{}' ({})",
-            asset.browser_download_url,
-            resp.status()
-        );
+        bail!(tr!(
+            "self_update.download_failed",
+            url = asset.browser_download_url,
+            status = resp.status()
+        ));
     }
 
     let dir = dest
@@ -303,19 +296,19 @@ async fn download_asset(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(dir)
-        .with_context(|| format!("Failed to create directory '{}'", dir.display()))?;
+        .with_context(|| tr!("wizard.create_dir_failed", path = dir.display()))?;
 
     let temp_file = tempfile::Builder::new()
         .prefix(".pumpkin-")
         .suffix(".download")
         .tempfile_in(dir)
-        .with_context(|| format!("Failed to create a temporary file in '{}'", dir.display()))?;
+        .with_context(|| tr!("server.create_temp_failed", dir = dir.display()))?;
     let pb = download_progress_bar(resp.content_length());
     let mut file = tokio::fs::File::from_std(
         temp_file
             .as_file()
             .try_clone()
-            .context("Failed to open temporary file")?,
+            .with_context(|| tr!("self_update.open_temp_failed"))?,
     );
     let mut hasher = Sha256::new();
     let mut stream = resp.bytes_stream();
@@ -323,15 +316,17 @@ async fn download_asset(
 
     let written: Result<()> = async {
         while let Some(item) = stream.next().await {
-            let chunk = item.context("Error while downloading file stream")?;
+            let chunk = item.with_context(|| tr!("installer.stream_error"))?;
             hasher.update(&chunk);
             file.write_all(&chunk)
                 .await
-                .context("Error writing chunk to file")?;
+                .with_context(|| tr!("installer.write_chunk_error"))?;
             downloaded += chunk.len() as u64;
             pb.set_position(downloaded);
         }
-        file.flush().await.context("Failed to flush file")
+        file.flush()
+            .await
+            .with_context(|| tr!("installer.flush_failed"))
     }
     .await;
     drop(file);
@@ -340,10 +335,12 @@ async fn download_asset(
 
     let actual = to_hex(&hasher.finalize());
     if !actual.eq_ignore_ascii_case(expected) {
-        bail!(
-            "Checksum mismatch for '{}': expected {expected}, got {actual}",
-            asset.name
-        );
+        bail!(tr!(
+            "self_update.checksum_mismatch",
+            asset = asset.name,
+            expected = expected,
+            actual = actual
+        ));
     }
 
     #[cfg(unix)]
@@ -351,7 +348,7 @@ async fn download_asset(
         use std::os::unix::fs::PermissionsExt;
         let mode = if executable { 0o755 } else { 0o644 };
         fs::set_permissions(temp_file.path(), fs::Permissions::from_mode(mode))
-            .context("Failed to set permissions on the downloaded file")?;
+            .with_context(|| tr!("server.chmod_failed"))?;
     }
     #[cfg(not(unix))]
     let _ = executable;
@@ -359,7 +356,7 @@ async fn download_asset(
     temp_file
         .persist(dest)
         .map_err(|err| err.error)
-        .with_context(|| format!("Failed to move downloaded file to '{}'", dest.display()))?;
+        .with_context(|| tr!("installer.move_failed", path = dest.display()))?;
 
     Ok(())
 }
@@ -379,17 +376,13 @@ async fn resolve_release(http: &Client, version: &str) -> Result<Release> {
             .await?
             .json()
             .await
-            .context("Failed to parse GitHub release response");
+            .with_context(|| tr!("self_update.parse_release_failed"));
     }
 
     let releases = fetch_all_releases(http).await?;
     let tags: Vec<&str> = releases.iter().map(|r| r.tag_name.as_str()).collect();
     let tag = match_version(&tags, version)
-        .with_context(|| {
-            format!(
-                "No Pumpkin release matches '{version}'. Run 'ppm server versions' to see the available ones."
-            )
-        })?
+        .with_context(|| tr!("server.version_not_found", version = version))?
         .to_string();
 
     let release = releases
@@ -397,10 +390,10 @@ async fn resolve_release(http: &Client, version: &str) -> Result<Release> {
         .find(|r| r.tag_name == tag)
         .expect("matched tag comes from the release list");
     if !release.tag_name.eq_ignore_ascii_case(version) {
-        ui::info(format!(
-            "Resolved '{}' to Pumpkin {}",
-            version,
-            release.tag_name.bright_green()
+        ui::info(tr!(
+            "server.version_resolved",
+            version = version,
+            tag = release.tag_name.bright_green()
         ));
     }
     Ok(release)
@@ -429,7 +422,7 @@ async fn fetch_all_releases(http: &Client) -> Result<Vec<Release>> {
             .await?
             .json()
             .await
-            .context("Failed to parse GitHub releases response")?;
+            .with_context(|| tr!("server.parse_releases_failed"))?;
         let last_page = batch.len() < 100;
         releases.extend(batch.into_iter().filter(|r| !r.draft));
         if last_page {
@@ -448,7 +441,7 @@ fn http_client() -> Result<Client> {
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(60))
         .build()
-        .context("Failed to initialize HTTP client")
+        .with_context(|| tr!("common.http_init_failed"))
 }
 
 /// Sends a GitHub API request, authenticating with `GITHUB_TOKEN` when it is set.
@@ -461,18 +454,17 @@ async fn send_api(request: RequestBuilder) -> Result<reqwest::Response> {
     let resp = request
         .send()
         .await
-        .context("Failed to connect to the GitHub API")?;
+        .with_context(|| tr!("self_update.api_connect_failed"))?;
 
     match resp.status() {
         status if status.is_success() => Ok(resp),
-        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => bail!(
-            "GitHub API rate limit reached ({}). Try again later or set GITHUB_TOKEN to raise the limit.",
-            resp.status()
-        ),
-        StatusCode::NOT_FOUND => bail!("Release not found on https://github.com/{REPO}/releases"),
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
+            bail!(tr!("self_update.rate_limit", status = resp.status()))
+        }
+        StatusCode::NOT_FOUND => bail!(tr!("self_update.release_not_found", repo = REPO)),
         status => {
             let text = resp.text().await.unwrap_or_default();
-            bail!("GitHub API error ({status}): {text}")
+            bail!(tr!("self_update.api_error", status = status, text = text))
         }
     }
 }
@@ -483,7 +475,7 @@ fn host_os() -> Result<TargetOs> {
         "macos" => TargetOs::Macos,
         "windows" => TargetOs::Windows,
         "android" => TargetOs::Android,
-        other => bail!("Pumpkin has no builds for '{other}'. Pick one with '--os'."),
+        other => bail!(tr!("server.unsupported_os", os = other)),
     })
 }
 
@@ -491,7 +483,7 @@ fn host_arch() -> Result<TargetArch> {
     Ok(match env::consts::ARCH {
         "x86_64" => TargetArch::X64,
         "aarch64" => TargetArch::Arm64,
-        other => bail!("Pumpkin has no builds for '{other}'. Pick one with '--arch'."),
+        other => bail!(tr!("server.unsupported_arch", arch = other)),
     })
 }
 
@@ -511,7 +503,7 @@ fn asset_name(os: TargetOs, arch: TargetArch, musl: bool) -> Result<String> {
         TargetOs::Macos => format!("pumpkin-{arch_name}-macOS"),
         TargetOs::Windows => format!("pumpkin-{arch_name}-Windows.exe"),
         TargetOs::Android if arch == TargetArch::Arm64 => "pumpkin-aarch64-android".to_string(),
-        TargetOs::Android => bail!("Pumpkin only publishes ARM64 builds for Android."),
+        TargetOs::Android => bail!(tr!("server.android_arm64_only")),
     })
 }
 
@@ -529,6 +521,22 @@ mod tests {
         "0.2.0+26.3-26.51",
         "0.1.0-dev+26.2-26.45",
     ];
+
+    #[test]
+    fn latest_label_is_only_used_for_display() {
+        let version = ServerVersion {
+            tag: TAGS[2].into(),
+            channel: Channel::Stable,
+            latest: true,
+            built_at: None,
+            commit: None,
+            url: String::new(),
+        };
+        assert_eq!(version.channel_label(), "Stable (latest)");
+        let json = serde_json::to_value(version).unwrap();
+        assert_eq!(json["channel"], "stable");
+        assert_eq!(json["latest"], true);
+    }
 
     #[test]
     fn matches_exact_tag() {
