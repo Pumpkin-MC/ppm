@@ -55,8 +55,10 @@ jobs:
             asset: ppm-ARM64-Linux
           - os: windows-latest
             asset: ppm-X64-Windows.exe
-          - os: macos-latest
+          # Avoid blocking Linux and AUR releases on the limited macOS ARM runner pool.
+          - os: macos-15-intel
             asset: ppm-ARM64-macOS
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -81,6 +83,9 @@ jobs:
           if [ "${{ runner.os }}" == "Windows" ]; then EXT=".exe"; fi
           DIR="target/release"
           if [ -n "${{ matrix.target }}" ]; then DIR="target/${{ matrix.target }}/release"; fi
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            lipo -verify_arch arm64 "$DIR/ppm"
+          fi
           cp "$DIR/ppm$EXT" "dist/${{ matrix.asset }}"
       - uses: actions/upload-artifact@v4
         with:
